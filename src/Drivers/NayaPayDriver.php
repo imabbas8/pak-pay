@@ -163,7 +163,12 @@ final class NayaPayDriver extends AbstractGatewayDriver
     /**
      * Compute the HMAC-SHA256 signature over the sorted non-empty fields.
      *
-     * // VERIFY the exact signing scheme with the NayaPay Arc docs.
+     * The signed message is built from "key=value" pairs (not values alone) so
+     * that field boundaries are unambiguous: values-only concatenation lets
+     * {a:"x", b:"y&z"} and {a:"x&y", b:"z"} hash identically. Both signing
+     * (outbound checkout) and verifying (inbound callback) use this method, so
+     * they stay symmetric. // VERIFY the exact signing scheme with the NayaPay
+     * Arc docs and align this construction with what NayaPay expects/sends.
      *
      * @param array<string, mixed> $fields
      */
@@ -184,7 +189,12 @@ final class NayaPayDriver extends AbstractGatewayDriver
         }
 
         ksort($signable);
-        $message = implode('&', array_values($signable));
+
+        $pairs = [];
+        foreach ($signable as $name => $value) {
+            $pairs[] = $name . '=' . $value;
+        }
+        $message = implode('&', $pairs);
 
         return strtoupper(hash_hmac('sha256', $message, $key));
     }

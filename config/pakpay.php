@@ -69,11 +69,12 @@ return [
             'language' => env('JAZZCASH_LANGUAGE', 'EN'),
 
             // SECURITY: when true, pp_Password is included in the *hosted* form,
-            // which exposes it in the browser page source. JazzCash historically
-            // requires it there; set this false if your Hosted Checkout does not,
-            // so the merchant password is never sent to the client. The direct
-            // wallet charge() always sends it server-to-server (safe).
-            'hosted_send_password' => env('JAZZCASH_HOSTED_SEND_PASSWORD', true),
+            // which exposes the merchant password in the browser page source.
+            // Defaults to FALSE so the secret is never sent to the client. Only
+            // set this true if your JazzCash Hosted Checkout integration truly
+            // requires pp_Password in the form. The direct wallet charge()
+            // always sends it server-to-server (safe) regardless of this flag.
+            'hosted_send_password' => env('JAZZCASH_HOSTED_SEND_PASSWORD', false),
 
             'endpoints' => [
                 // VERIFY against official JazzCash docs (Sandbox / Live portals).

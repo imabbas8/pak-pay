@@ -240,7 +240,11 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
     /**
      * Compute the expected HMAC-SHA256 signature for a return payload.
      *
-     * // VERIFY: replace with EasyPaisa's documented return-signature scheme.
+     * The signed message is built from "key=value" pairs rather than values
+     * alone, so field boundaries are unambiguous (values-only concatenation
+     * lets {a:"x", b:"y&z"} and {a:"x&y", b:"z"} hash identically).
+     * // VERIFY: replace with EasyPaisa's documented return-signature scheme and
+     * align this construction with what your account's callback actually sends.
      *
      * @param array<string, mixed> $fields The response fields, excluding `signature`.
      */
@@ -258,7 +262,12 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         }
 
         ksort($signable);
-        $message = implode('&', array_values($signable));
+
+        $pairs = [];
+        foreach ($signable as $name => $value) {
+            $pairs[] = $name . '=' . $value;
+        }
+        $message = implode('&', $pairs);
 
         return strtoupper(hash_hmac('sha256', $message, $key));
     }

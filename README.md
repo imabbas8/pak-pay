@@ -671,6 +671,35 @@ gateway-tokenized flows are supported.
   field is trusted; failure throws `SignatureVerificationException`.
 - Hosted-redirect payloads are stashed behind a one-time token (10-min TTL) and
   consumed once, so a redirect URL cannot be replayed.
+- Safepay webhooks are additionally replay-protected: each valid signature is
+  single-use (recorded and rejected on re-delivery), and a timestamp, when the
+  gateway sends one, must fall inside a 5-minute freshness window.
+- For JazzCash hosted checkout the merchant password (`pp_Password`) is **not**
+  rendered into the browser form by default. Only enable
+  `JAZZCASH_HOSTED_SEND_PASSWORD=true` if your integration genuinely requires it.
+
+> ⚠️ **A valid signature proves the payload is authentic — not that the right
+> amount was paid for the right order.** After `verifyCallback()` returns
+> `success`, you **must** reconcile it against the order you stored before
+> fulfilling:
+>
+> ```php
+> $result = PakPay::gateway('jazzcash')->verifyCallback($request); // signature verified
+>
+> $order = Order::where('id', $result->orderId)->firstOrFail();
+>
+> // Reject mismatched amount/currency/order, and only fulfil once.
+> abort_if($result->amount !== $order->amount_in_paisa, 422, 'Amount mismatch');
+> abort_if(! $result->success, 422, 'Payment not successful');
+>
+> if ($order->isUnpaid()) {
+>     $order->markPaid($result->transactionId); // idempotent
+> }
+> ```
+>
+> Skipping this lets an attacker with a signed low-value callback (or a replayed
+> one) mark a higher-value order as paid. The library verifies the signature; the
+> amount/order/idempotency check is the integrator's responsibility.
 
 ## Troubleshooting (common errors)
 

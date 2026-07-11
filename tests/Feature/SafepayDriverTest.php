@@ -101,6 +101,24 @@ it('rejects a webhook with no signature', function (): void {
     PakPay::gateway('safepay')->verifyCallback($request);
 })->throws(SignatureVerificationException::class);
 
+it('rejects a replayed webhook (duplicate signature) even without a timestamp', function (): void {
+    $driver = PakPay::gateway('safepay');
+    $body = '{"type":"payment:created","data":{"state":"TRACKER_COMPLETED","tracker":"track_dedupe","order_id":"ORDER-9","amount":15000}}';
+    $sig = $driver->computeWebhookSignature($body);
+
+    $makeRequest = fn (): Request => Request::create('/webhook', 'POST', [], [], [], [
+        'HTTP_X_SFPY_SIGNATURE' => $sig,
+        'CONTENT_TYPE' => 'application/json',
+    ], $body);
+
+    // First delivery is accepted (no timestamp header present).
+    $result = $driver->verifyCallback($makeRequest());
+    expect($result->isPaid())->toBeTrue();
+
+    // Re-delivering the identical, validly-signed webhook is rejected as a replay.
+    $driver->verifyCallback($makeRequest());
+})->throws(SignatureVerificationException::class);
+
 it('rejects a replayed webhook (stale timestamp)', function (): void {
     $driver = PakPay::gateway('safepay');
     $body = '{"data":{"state":"TRACKER_COMPLETED"}}';

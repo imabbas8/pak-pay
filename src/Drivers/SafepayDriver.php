@@ -42,8 +42,11 @@ final class SafepayDriver extends AbstractGatewayDriver
     /** Optional webhook timestamp header used for replay protection. // VERIFY. */
     private const TIMESTAMP_HEADER = 'X-SFPY-Timestamp';
 
-    /** Max age (seconds) of a webhook before it is treated as a replay. */
+    /** Max age (seconds) of a webhook before it is treated as a replay (when a timestamp is sent). */
     private const REPLAY_WINDOW = 300;
+
+    /** How long each seen signature is remembered to reject duplicate deliveries (seconds). */
+    private const DEDUP_TTL = 86400;
 
     /**
      * {@inheritDoc}
@@ -123,7 +126,7 @@ final class SafepayDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
-        $this->assertNotReplayed($request);
+        $this->assertNotReplayed($request, $provided);
 
         /** @var array<string, mixed> $payload */
         $payload = json_decode($raw, true) ?: [];
@@ -300,21 +303,38 @@ final class SafepayDriver extends AbstractGatewayDriver
     }
 
     /**
-     * Reject webhooks older than the replay window (when a timestamp is sent).
+     * Reject replayed webhooks.
+     *
+     * Two independent defences, neither of which depends on the (unverified)
+     * timestamp being covered by the signature:
+     *
+     *  1. Single-use signature. A valid HMAC signature is unique per event body,
+     *     so we record each one and reject any duplicate delivery. This blocks a
+     *     captured-and-resent webhook even when NO timestamp header is present
+     *     (previously that case skipped replay protection entirely) and even
+     *     when the timestamp is rewritten (it is not part of the signed body).
+     *  2. Freshness window. When a timestamp header IS provided, additionally
+     *     reject anything older than the replay window.
      *
      * @throws SignatureVerificationException
      */
-    private function assertNotReplayed(Request $request): void
+    private function assertNotReplayed(Request $request, string $signature): void
     {
         $ts = $request->header(self::TIMESTAMP_HEADER);
 
-        if ($ts === null || $ts === '') {
-            return; // No timestamp provided; signature alone must be relied upon.
+        if ($ts !== null && $ts !== '') {
+            $age = abs(time() - (int) $ts);
+
+            if ($age > self::REPLAY_WINDOW) {
+                throw SignatureVerificationException::replayDetected($this->name());
+            }
         }
 
-        $age = abs(time() - (int) $ts);
+        // Cache::add is an atomic check-and-set: it returns false if the key
+        // already exists, i.e. this exact signature has been seen before.
+        $key = 'pakpay:safepay:webhook:' . hash('sha256', $signature);
 
-        if ($age > self::REPLAY_WINDOW) {
+        if (! Cache::add($key, true, now()->addSeconds(self::DEDUP_TTL))) {
             throw SignatureVerificationException::replayDetected($this->name());
         }
     }

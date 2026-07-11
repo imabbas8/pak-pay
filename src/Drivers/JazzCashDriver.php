@@ -99,8 +99,9 @@ final class JazzCashDriver extends AbstractGatewayDriver
     {
         $fields = $this->baseFields($request, txnType: 'MPAY');
 
-        // Optionally keep the merchant password out of the browser-rendered form.
-        if (! ($this->config['hosted_send_password'] ?? true)) {
+        // Keep the merchant password out of the browser-rendered form by
+        // default; only include it when explicitly opted in via config.
+        if (! ($this->config['hosted_send_password'] ?? false)) {
             unset($fields['pp_Password']);
         }
 
