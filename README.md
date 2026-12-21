@@ -1,6 +1,6 @@
 # PakPay
 
-![PakPay — Pakistani payment gateways for Laravel](preview.png)
+![PakPay — Pakistani payment gateways for Laravel](preview-v2.5.2.png)
 
 [![Packagist Version](https://img.shields.io/packagist/v/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
 [![Packagist Downloads](https://img.shields.io/packagist/dt/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
