@@ -11,6 +11,7 @@ use PakPay\PakPay\Drivers\NayaPayDriver;
 use PakPay\PakPay\Drivers\PayFastDriver;
 use PakPay\PakPay\Drivers\RaastDriver;
 use PakPay\PakPay\Drivers\SafepayDriver;
+use PakPay\PakPay\DTOs\CheckoutSession;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\DTOs\PaymentStatus;
@@ -18,7 +19,16 @@ use PakPay\PakPay\DTOs\RefundResult;
 use PakPay\PakPay\Exceptions\GatewayException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Manager;
+use PakPay\PakPay\Events\PaymentFailed;
+use PakPay\PakPay\Events\PaymentPaid;
+use PakPay\PakPay\Events\PaymentRefunded;
+use PakPay\PakPay\Exceptions\UnsupportedFlowException;
+use PakPay\PakPay\Support\Redactor;
+use PakPay\PakPay\Testing\FakeGatewayDriver;
 
 /**
  * Factory + facade root for PakPay.
@@ -74,8 +84,18 @@ class PakPayManager extends Manager
      *
      * @param string|null $name e.g. "jazzcash", "easypaisa". Null = default.
      */
-    public function gateway(?string $name = null): GatewayDriver
+    /**
+     * Resolve a gateway, optionally for a named merchant profile:
+     * config('pakpay.gateways.jazzcash.profiles.shop2') overrides the base
+     * credentials, for multi-merchant / multi-shop setups. A per-gateway
+     * 'mode' in config overrides the global PAKPAY_MODE for that gateway.
+     */
+    public function gateway(?string $name = null, ?string $profile = null): GatewayDriver
     {
+        if ($profile !== null) {
+            return $this->profileDriver($name ?? $this->getDefaultDriver(), $profile);
+        }
+
         $resolved = $name === null ? null : self::normaliseGatewayName($name);
 
         try {
@@ -92,12 +112,67 @@ class PakPayManager extends Manager
         return $driver;
     }
 
+    private function profileDriver(string $name, string $profile): GatewayDriver
+    {
+        $resolved = self::normaliseGatewayName($name);
+        $base = $this->gatewayConfig($resolved);
+        $override = $base['profiles'][$profile] ?? null;
+
+        if (! is_array($override)) {
+            throw GatewayException::fromResponse(
+                'pakpay',
+                "No profile [{$profile}] configured for gateway [{$resolved}]."
+            );
+        }
+
+        $config = array_replace_recursive($base, $override);
+        unset($config['profiles']);
+        $mode = $this->modeFor($resolved, $config);
+
+        $class = [
+            'jazzcash' => JazzCashDriver::class,
+            'easypaisa' => EasyPaisaDriver::class,
+            'safepay' => SafepayDriver::class,
+            'nayapay' => NayaPayDriver::class,
+            'payfast' => PayFastDriver::class,
+            'raast' => RaastDriver::class,
+        ][$resolved] ?? null;
+
+        if ($class === null) {
+            throw GatewayException::fromResponse('pakpay', "Unknown gateway [{$name}].");
+        }
+
+        return new $class($config, $mode);
+    }
+
+    /** Per-gateway mode override, falling back to the global mode. */
+    private function modeFor(string $gateway, ?array $config = null): string
+    {
+        $config ??= $this->gatewayConfig($gateway);
+        $mode = $config['mode'] ?? null;
+
+        if ($mode === null) {
+            return $this->mode();
+        }
+
+        $mode = is_string($mode) ? strtolower(trim($mode)) : '';
+
+        if (! in_array($mode, ['sandbox', 'production'], true)) {
+            throw GatewayException::fromResponse(
+                'pakpay',
+                "Invalid mode [{$mode}] for gateway [{$gateway}]: use 'sandbox' or 'production'."
+            );
+        }
+
+        return $mode;
+    }
+
     /**
      * Build the JazzCash driver instance.
      */
     protected function createJazzcashDriver(): GatewayDriver
     {
-        return new JazzCashDriver($this->gatewayConfig('jazzcash'), $this->mode());
+        return new JazzCashDriver($this->gatewayConfig('jazzcash'), $this->modeFor('jazzcash'));
     }
 
     /**
@@ -105,7 +180,7 @@ class PakPayManager extends Manager
      */
     protected function createEasypaisaDriver(): GatewayDriver
     {
-        return new EasyPaisaDriver($this->gatewayConfig('easypaisa'), $this->mode());
+        return new EasyPaisaDriver($this->gatewayConfig('easypaisa'), $this->modeFor('easypaisa'));
     }
 
     /**
@@ -113,7 +188,7 @@ class PakPayManager extends Manager
      */
     protected function createSafepayDriver(): GatewayDriver
     {
-        return new SafepayDriver($this->gatewayConfig('safepay'), $this->mode());
+        return new SafepayDriver($this->gatewayConfig('safepay'), $this->modeFor('safepay'));
     }
 
     /**
@@ -121,7 +196,7 @@ class PakPayManager extends Manager
      */
     protected function createNayapayDriver(): GatewayDriver
     {
-        return new NayaPayDriver($this->gatewayConfig('nayapay'), $this->mode());
+        return new NayaPayDriver($this->gatewayConfig('nayapay'), $this->modeFor('nayapay'));
     }
 
     /**
@@ -129,7 +204,7 @@ class PakPayManager extends Manager
      */
     protected function createPayfastDriver(): GatewayDriver
     {
-        return new PayFastDriver($this->gatewayConfig('payfast'), $this->mode());
+        return new PayFastDriver($this->gatewayConfig('payfast'), $this->modeFor('payfast'));
     }
 
     /**
@@ -137,7 +212,7 @@ class PakPayManager extends Manager
      */
     protected function createRaastDriver(): GatewayDriver
     {
-        return new RaastDriver($this->gatewayConfig('raast'), $this->mode());
+        return new RaastDriver($this->gatewayConfig('raast'), $this->modeFor('raast'));
     }
 
     /**
@@ -187,11 +262,131 @@ class PakPayManager extends Manager
     }
 
     /**
+     * Start hosted checkout and get the transaction id/tracker back with the
+     * redirect, so it can be stored against the order for status() checks.
+     */
+    public function beginCheckout(PaymentRequest $request): CheckoutSession
+    {
+        $driver = $this->gateway();
+
+        return method_exists($driver, 'beginCheckout')
+            ? $driver->beginCheckout($request)
+            : new CheckoutSession($driver->checkout($request), null, null, $request->orderId);
+    }
+
+    /** Does the default gateway support a capability, e.g. supports('refund')? */
+    public function supports(string $capability): bool
+    {
+        $driver = $this->gateway();
+
+        return method_exists($driver, 'supports') && $driver->supports($capability);
+    }
+
+    /**
+     * Safepay Smart Button data via the facade (default gateway must be Safepay).
+     *
+     * @return array<string, string|null>
+     */
+    public function smartButtonData(PaymentRequest $request): array
+    {
+        $driver = $this->gateway();
+
+        if (! method_exists($driver, 'smartButtonData')) {
+            throw UnsupportedFlowException::make('pakpay', 'smartButtonData');
+        }
+
+        return $driver->smartButtonData($request);
+    }
+
+    /** Hosted-checkout form HTML via the facade (JazzCash). */
+    public function checkoutForm(PaymentRequest $request): string
+    {
+        $driver = $this->gateway();
+
+        if (! method_exists($driver, 'checkoutForm')) {
+            throw UnsupportedFlowException::make('pakpay', 'checkoutForm');
+        }
+
+        return $driver->checkoutForm($request);
+    }
+
+    /**
+     * Swap every gateway for an in-memory fake for your app tests.
+     * Returns the fake so tests can queue results and assert calls.
+     */
+    public function fake(): FakeGatewayDriver
+    {
+        $fake = new FakeGatewayDriver($this->getDefaultDriver());
+
+        foreach (['jazzcash', 'easypaisa', 'safepay', 'nayapay', 'payfast', 'raast'] as $name) {
+            $this->extend($name, static fn (): FakeGatewayDriver => $fake);
+        }
+
+        $this->forgetDrivers();
+
+        return $fake;
+    }
+
+    /**
+     * Register a gateway callback route with CSRF exemption handled, so the
+     * gateway POST does not die with 419. The handler receives the verified
+     * PaymentResult and the request; return your own response.
+     *
+     * PakPay::callbackRoute('jazzcash', function ($result) { ... });
+     */
+    public function callbackRoute(string $gateway, callable $handler, ?string $uri = null): \Illuminate\Routing\Route
+    {
+        $uri ??= 'pakpay/callback/' . self::normaliseGatewayName($gateway);
+
+        $route = Route::post($uri, function (Request $request) use ($gateway, $handler) {
+            $result = $this->gateway($gateway)->verifyCallback($request);
+            $this->announce($result);
+
+            return $handler($result, $request);
+        });
+
+        $csrf = 'Illuminate\Foundation\Http\Middleware\VerifyCsrfToken';
+        if (class_exists($csrf) && method_exists($route, 'withoutMiddleware')) {
+            $route->withoutMiddleware([$csrf]);
+        }
+
+        return $route;
+    }
+
+    /** Fire paid/failed events and (opt-in) log a redacted result. */
+    private function announce(PaymentResult $result): void
+    {
+        if ($result->isPaid()) {
+            Event::dispatch(new PaymentPaid($result));
+        } elseif ($result->state === 'failed' || $result->state === 'cancelled') {
+            Event::dispatch(new PaymentFailed($result));
+        }
+
+        $this->logResult('payment', $result->toArray(), $result->orderId ?? $result->transactionId);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function logResult(string $kind, array $data, ?string $correlationId): void
+    {
+        if (! config('pakpay.logging.enabled', false)) {
+            return;
+        }
+
+        $data['raw'] = Redactor::redact(is_array($data['raw'] ?? null) ? $data['raw'] : []);
+        $data['correlation_id'] = $correlationId;
+
+        Log::channel(config('pakpay.logging.channel'))->info("pakpay.{$kind}", $data);
+    }
+
+    /**
      * Proxy: direct charge on the default gateway.
      */
     public function charge(PaymentRequest $request): PaymentResult
     {
-        return $this->gateway()->charge($request);
+        $result = $this->gateway()->charge($request);
+        $this->announce($result);
+
+        return $result;
     }
 
     /**
@@ -199,7 +394,10 @@ class PakPayManager extends Manager
      */
     public function verifyCallback(Request $request): PaymentResult
     {
-        return $this->gateway()->verifyCallback($request);
+        $result = $this->gateway()->verifyCallback($request);
+        $this->announce($result);
+
+        return $result;
     }
 
     /**
@@ -211,7 +409,14 @@ class PakPayManager extends Manager
      */
     public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
-        return $this->gateway()->refund($txnId, $amount, $idempotencyKey);
+        $result = $this->gateway()->refund($txnId, $amount, $idempotencyKey);
+
+        if ($result->success) {
+            Event::dispatch(new PaymentRefunded($result));
+        }
+        $this->logResult('refund', $result->toArray(), $result->transactionId);
+
+        return $result;
     }
 
     /**
@@ -247,6 +452,69 @@ class PakPayManager extends Manager
                 . "{$alreadyRefunded} of {$paidAmount} paisa already refunded."
             );
         }
+    }
+
+    /**
+     * A shareable payment link: starts hosted checkout and returns its URL
+     * with the transaction id, for invoices / WhatsApp / email.
+     *
+     * @return array{url: string, transaction_id: string|null, gateway: string|null, order_id: string}
+     */
+    public function paymentLink(PaymentRequest $request): array
+    {
+        $session = $this->beginCheckout($request);
+
+        return [
+            'url' => $session->redirect->getTargetUrl(),
+            'transaction_id' => $session->transactionId,
+            'gateway' => $session->gateway,
+            'order_id' => $request->orderId,
+        ];
+    }
+
+    /** Void an authorized, uncaptured transaction where the gateway supports it. */
+    public function void(string $txnId): PaymentStatus
+    {
+        $driver = $this->gateway();
+
+        if (! method_exists($driver, 'void')) {
+            throw UnsupportedFlowException::make('pakpay', 'void');
+        }
+
+        return $driver->void($txnId);
+    }
+
+    /**
+     * Settlement/reconciliation summary over payment results: counts and
+     * paisa totals by state, plus fee/net when the gateway reported them
+     * in the raw payload.
+     *
+     * @param iterable<PaymentResult> $results
+     * @return array<string, mixed>
+     */
+    public function reconcile(iterable $results): array
+    {
+        $summary = ['count' => 0, 'paid_count' => 0, 'paid_amount' => 0, 'failed_count' => 0, 'fee' => 0, 'net' => 0];
+
+        foreach ($results as $result) {
+            $summary['count']++;
+            if ($result->isPaid()) {
+                $summary['paid_count']++;
+                $summary['paid_amount'] += $result->amount ?? 0;
+            } elseif ($result->state === 'failed' || $result->state === 'cancelled') {
+                $summary['failed_count']++;
+            }
+            $fee = $result->raw['fee'] ?? $result->raw['data']['fee'] ?? null;
+            $net = $result->raw['net'] ?? $result->raw['data']['net'] ?? null;
+            if (is_numeric($fee)) {
+                $summary['fee'] += (int) round(((float) $fee) * 100);
+            }
+            if (is_numeric($net)) {
+                $summary['net'] += (int) round(((float) $net) * 100);
+            }
+        }
+
+        return $summary;
     }
 
     /**

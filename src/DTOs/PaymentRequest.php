@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\DTOs;
 
-use InvalidArgumentException;
+use PakPay\PakPay\Exceptions\ValidationException;
+use PakPay\PakPay\Support\Money;
+use JsonSerializable;
 
 /**
  * Immutable value object describing a payment the merchant wants to collect.
@@ -12,8 +14,10 @@ use InvalidArgumentException;
  * Amounts are always expressed in the smallest currency unit (paisa for PKR)
  * to avoid floating-point rounding errors. 1 PKR === 100.
  */
-final class PaymentRequest
+final class PaymentRequest implements JsonSerializable
 {
+    use ImmutableDto;
+
     /**
      * @param int                  $amount      Amount in the smallest currency unit (paisa). Must be > 0.
      * @param string               $orderId     Unique merchant order/reference id.
@@ -28,21 +32,23 @@ final class PaymentRequest
      *                                          the order id when not given.
      */
     public function __construct(
-        public int $amount,
-        public string $orderId,
-        public string $currency = 'PKR',
-        public ?string $description = null,
-        public ?Customer $customer = null,
-        public ?string $returnUrl = null,
-        public array $meta = [],
-        public ?string $idempotencyKey = null,
+        private int $amount,
+        private string $orderId,
+        private string $currency = 'PKR',
+        private ?string $description = null,
+        private ?Customer $customer = null,
+        private ?string $returnUrl = null,
+        private array $meta = [],
+        private ?string $idempotencyKey = null,
+        private ?string $cancelUrl = null,
+        private ?int $expiryMinutes = null,
     ) {
         if ($amount <= 0) {
-            throw new InvalidArgumentException('PaymentRequest amount must be a positive integer (in paisa).');
+            throw new ValidationException('PaymentRequest amount must be a positive integer (in paisa).');
         }
 
         if (trim($orderId) === '') {
-            throw new InvalidArgumentException('PaymentRequest orderId must not be empty.');
+            throw new ValidationException('PaymentRequest orderId must not be empty.');
         }
 
         // Surrounding whitespace in an order id is invisible in a dashboard but
@@ -60,13 +66,18 @@ final class PaymentRequest
             : null;
 
         if ($this->description !== null && preg_match('/[\x00-\x1F\x7F]/', $this->description) === 1) {
-            throw new InvalidArgumentException('PaymentRequest description must not contain control characters.');
+            throw new ValidationException('PaymentRequest description must not contain control characters.');
         }
 
         $this->returnUrl = self::cleanReturnUrl($returnUrl);
+        $this->cancelUrl = self::cleanReturnUrl($cancelUrl);
+
+        if ($expiryMinutes !== null && $expiryMinutes <= 0) {
+            throw new ValidationException('PaymentRequest expiryMinutes must be positive when given.');
+        }
 
         if (preg_match('/^[A-Z]{3}$/', $this->currency) !== 1) {
-            throw new InvalidArgumentException(
+            throw new ValidationException(
                 "PaymentRequest currency must be a 3-letter ISO 4217 code, got [{$currency}]."
             );
         }
@@ -86,7 +97,7 @@ final class PaymentRequest
             || str_ends_with($host, '.test');
 
         if ($host === '' || ($scheme !== 'https' && ! ($scheme === 'http' && $isLocal))) {
-            throw new InvalidArgumentException(
+            throw new ValidationException(
                 'PaymentRequest returnUrl must be an https URL (http is only allowed for localhost in development).'
             );
         }
@@ -110,6 +121,8 @@ final class PaymentRequest
             'return_url' => $this->returnUrl,
             'meta' => $this->meta,
             'idempotency_key' => $this->idempotencyKey,
+            'cancel_url' => $this->cancelUrl,
+            'expiry_minutes' => $this->expiryMinutes,
         ];
     }
 
@@ -120,7 +133,17 @@ final class PaymentRequest
      */
     public function amountAsDecimal(): string
     {
-        return number_format($this->amount / 100, 2, '.', '');
+        return Money::paisaToDecimal($this->amount);
+    }
+
+    /**
+     * Build a request from a rupee amount given as a decimal string, so
+     * paisa/rupees mix-ups and float rounding never enter the amount:
+     * PaymentRequest::fromRupees('499.99', 'ORDER-1') is 49999 paisa.
+     */
+    public static function fromRupees(string $rupees, string $orderId, ?Customer $customer = null): self
+    {
+        return new self(amount: Money::rupees($rupees), orderId: $orderId, customer: $customer);
     }
 
     /**
@@ -137,7 +160,7 @@ final class PaymentRequest
         }
 
         if (! is_int($amount)) {
-            throw new InvalidArgumentException(
+            throw new ValidationException(
                 'PaymentRequest amount must be an integer in paisa, got ' . get_debug_type($amount) . '.'
             );
         }
@@ -145,7 +168,7 @@ final class PaymentRequest
         $customer = $data['customer'] ?? null;
 
         if ($customer !== null && ! $customer instanceof Customer && ! is_array($customer)) {
-            throw new InvalidArgumentException(
+            throw new ValidationException(
                 'PaymentRequest customer must be a Customer or an array, got ' . get_debug_type($customer) . '.'
             );
         }
@@ -153,7 +176,7 @@ final class PaymentRequest
         $meta = $data['meta'] ?? [];
 
         if (! is_array($meta)) {
-            throw new InvalidArgumentException(
+            throw new ValidationException(
                 'PaymentRequest meta must be an array, got ' . get_debug_type($meta) . '.'
             );
         }
@@ -169,6 +192,9 @@ final class PaymentRequest
             returnUrl: self::stringField($data, 'return_url'),
             meta: $meta,
             idempotencyKey: self::stringField($data, 'idempotency_key'),
+            cancelUrl: self::stringField($data, 'cancel_url'),
+            expiryMinutes: isset($data['expiry_minutes']) && is_int($data['expiry_minutes'])
+                ? $data['expiry_minutes'] : null,
         );
     }
 
@@ -187,7 +213,7 @@ final class PaymentRequest
             return (string) $value;
         }
 
-        throw new InvalidArgumentException(
+        throw new ValidationException(
             "PaymentRequest {$field} must be a string, got " . get_debug_type($value) . '.'
         );
     }

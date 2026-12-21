@@ -39,6 +39,11 @@ final class NayaPayDriver extends AbstractGatewayDriver
         return 'nayapay';
     }
 
+    public function capabilities(): array
+    {
+        return ['checkout', 'verifyCallback', 'status'];
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -46,6 +51,11 @@ final class NayaPayDriver extends AbstractGatewayDriver
      * package render route (self-submitting POST form to NayaPay).
      */
     public function checkout(PaymentRequest $request): RedirectResponse
+    {
+        return $this->beginCheckout($request)->redirect;
+    }
+
+    public function beginCheckout(PaymentRequest $request): \PakPay\PakPay\DTOs\CheckoutSession
     {
         $this->assertValidRequest($request);
 
@@ -59,11 +69,18 @@ final class NayaPayDriver extends AbstractGatewayDriver
         );
 
         try {
-            return $this->hostedRedirect($action, $fields);
+            $redirect = $this->hostedRedirect($action, $fields);
         } catch (\Throwable $e) {
             $this->releaseIdempotency($claim);
             throw $e;
         }
+
+        return new \PakPay\PakPay\DTOs\CheckoutSession(
+            redirect: $redirect,
+            transactionId: $fields['order_id'] ?? $request->orderId,
+            gateway: $this->name(),
+            orderId: $request->orderId,
+        );
     }
 
     /**
@@ -130,6 +147,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
         $state = $this->mapState($statusValue);
 
         return new PaymentResult(
+            gateway: $this->name(),
             success: PaymentState::isSuccessful($state),
             state: $state,
             transactionId: isset($payload['transaction_id']) ? (string) $payload['transaction_id'] : null,
@@ -160,6 +178,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
         $statusValue = (string) ($data['status'] ?? '');
 
         return new PaymentStatus(
+            gateway: $this->name(),
             state: $this->mapState($statusValue),
             transactionId: $txnId,
             amount: isset($data['amount']) ? (int) $data['amount'] : null,

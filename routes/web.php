@@ -16,10 +16,13 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::group([
-    'prefix' => config('pakpay.route.prefix', 'pakpay'),
-    'middleware' => config('pakpay.route.middleware', ['web']),
-], function (): void {
-    Route::get('redirect/{token}', PakPayRedirectController::class)
-        ->name('pakpay.redirect');
-});
+if (config('pakpay.route.enabled', true)) {
+    Route::group([
+        'prefix' => config('pakpay.route.prefix', 'pakpay'),
+        'middleware' => config('pakpay.route.middleware', ['web']),
+    ], function (): void {
+        Route::get('redirect/{token}', PakPayRedirectController::class)
+            ->middleware('throttle:' . (int) config('pakpay.route.rate_limit', 30) . ',1')
+            ->name((string) config('pakpay.route.name', 'pakpay.redirect'));
+    });
+}

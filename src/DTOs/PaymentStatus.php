@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\DTOs;
 
+use DateTimeImmutable;
+use JsonSerializable;
+
 use PakPay\PakPay\Enums\PaymentState;
 
 /**
  * Immutable snapshot of a transaction's current status, returned by status().
  */
-final class PaymentStatus
+final class PaymentStatus implements JsonSerializable
 {
+    use ImmutableDto;
+
     /**
      * @param string               $state        Normalised payment state (a PaymentState::* constant).
      * @param string               $transactionId The gateway transaction id queried.
@@ -20,13 +25,16 @@ final class PaymentStatus
      * @param array<string, mixed> $raw          The full raw gateway payload for auditing.
      */
     public function __construct(
-        public string $state,
-        public string $transactionId,
-        public ?int $amount = null,
-        public ?string $gatewayCode = null,
-        public ?string $message = null,
-        public array $raw = [],
+        private string $state,
+        private string $transactionId,
+        private ?int $amount = null,
+        private ?string $gatewayCode = null,
+        private ?string $message = null,
+        private array $raw = [],
+        private ?string $gateway = null,
+        private ?DateTimeImmutable $createdAt = null,
     ) {
+        $this->createdAt = $createdAt ?? new DateTimeImmutable();
     }
 
     /**
@@ -59,6 +67,8 @@ final class PaymentStatus
             'gateway_code' => $this->gatewayCode,
             'message' => $this->message,
             'raw' => $this->raw,
+            'gateway' => $this->gateway,
+            'created_at' => $this->createdAt?->format(DATE_ATOM),
         ];
     }
 }

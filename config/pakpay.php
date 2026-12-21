@@ -41,8 +41,28 @@ return [
     */
 
     'route' => [
+        'enabled' => env('PAKPAY_ROUTE_ENABLED', true),
         'prefix' => env('PAKPAY_ROUTE_PREFIX', 'pakpay'),
         'middleware' => ['web'],
+        'name' => env('PAKPAY_ROUTE_NAME', 'pakpay.redirect'),
+        // Requests per minute per IP on the one-time redirect route.
+        'rate_limit' => (int) env('PAKPAY_ROUTE_RATE_LIMIT', 30),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Logging (opt-in)
+    |--------------------------------------------------------------------------
+    |
+    | When enabled, charge/callback/refund results through the facade are
+    | logged with secrets and personal data redacted, plus a correlation id
+    | (order id / transaction id). Off by default.
+    |
+    */
+
+    'logging' => [
+        'enabled' => env('PAKPAY_LOGGING', false),
+        'channel' => env('PAKPAY_LOG_CHANNEL'),
     ],
 
     /*
@@ -203,7 +223,7 @@ return [
             'currency' => env('SAFEPAY_CURRENCY', 'PKR'),
 
             'endpoints' => [
-                // Hosts per the Safepay docs; sub-paths marked // VERIFY.
+                // Hosts and paths per the Safepay docs.
                 'sandbox' => [
                     'api' => 'https://sandbox.api.getsafepay.com',
                     'checkout' => 'https://sandbox.api.getsafepay.com/checkout/pay', // VERIFY
@@ -218,8 +238,8 @@ return [
 
             'paths' => [
                 'passport' => '/client/passport/v1/token',
-                'order' => '/order/v1/init', // VERIFY against official Order API docs
-                'status' => '/order/v1/', // VERIFY (append tracker)
+                'order' => '/order/payments/v3/',
+                'status' => '/reporter/api/v1/payments/',
                 'refund' => '/order/v1/refund', // VERIFY
             ],
         ],
@@ -244,15 +264,25 @@ return [
             ],
         ],
 
-        // PHASE 4 — scaffolds only. Not implemented yet (see drivers).
         'payfast' => [
             'merchant_id' => env('PAYFAST_MERCHANT_ID'),
+            'merchant_name' => env('PAYFAST_MERCHANT_NAME'),
             'secured_key' => env('PAYFAST_SECURED_KEY'),
             'return_url' => env('PAYFAST_RETURN_URL'),
+            'cancel_url' => env('PAYFAST_CANCEL_URL'),
+            'ipn_url' => env('PAYFAST_IPN_URL'),
             'currency' => env('PAYFAST_CURRENCY', 'PKR'),
+            // Base URLs issued at onboarding; demo/sandbox values come from
+            // your PayFast merchant account, never hardcode real keys here.
             'endpoints' => [
-                'sandbox' => [], // TODO
-                'production' => [], // TODO
+                'sandbox' => [
+                    'api' => env('PAYFAST_SANDBOX_API_URL', 'https://ipg1.apps.net.pk/Ecommerce/api/Transaction'),
+                    'checkout' => env('PAYFAST_SANDBOX_CHECKOUT_URL', 'https://ipg1.apps.net.pk/Ecommerce/api/Transaction/PostTransaction'),
+                ],
+                'production' => [
+                    'api' => env('PAYFAST_API_URL', 'https://ipg1.apps.net.pk/Ecommerce/api/Transaction'),
+                    'checkout' => env('PAYFAST_CHECKOUT_URL', 'https://ipg1.apps.net.pk/Ecommerce/api/Transaction/PostTransaction'),
+                ],
             ],
         ],
 

@@ -39,6 +39,8 @@ final class PakPayServiceProvider extends ServiceProvider
         $this->loadRoutesFrom(__DIR__ . '/../routes/web.php');
 
         if ($this->app->runningInConsole()) {
+            $this->commands([\PakPay\PakPay\Console\DoctorCommand::class]);
+
             $this->publishes([
                 __DIR__ . '/../config/pakpay.php' => $this->app->configPath('pakpay.php'),
             ], 'pakpay-config');

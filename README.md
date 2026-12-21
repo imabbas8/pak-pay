@@ -1,5 +1,7 @@
 # PakPay
 
+![PakPay — Pakistani payment gateways for Laravel](preview.png)
+
 [![Packagist Version](https://img.shields.io/packagist/v/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
 [![Packagist Downloads](https://img.shields.io/packagist/dt/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
 [![CI](https://github.com/imabbas8/pak-pay/actions/workflows/tests.yml/badge.svg)](https://github.com/imabbas8/pak-pay/actions/workflows/tests.yml)
@@ -7,12 +9,12 @@
 [![Company](https://img.shields.io/badge/Debug%20Flow-debugflow.com-0b5fff)](https://debugflow.com)
 [![PHP](https://img.shields.io/badge/PHP-8.0%20--%208.4-777BB4?logo=php&logoColor=white)](#requirements)
 [![Laravel](https://img.shields.io/badge/Laravel-8%20--%2013-FF2D20?logo=laravel&logoColor=white)](#requirements)
-[![Tests](https://img.shields.io/badge/tests-153%20passed-success)](#testing)
+[![Tests](https://img.shields.io/badge/tests-174%20passed-success)](#testing)
 [![License](https://img.shields.io/badge/license-MIT-green)](#license)
 
 A single, unified Laravel API for accepting payments through Pakistani payment gateways.
-**JazzCash, EasyPaisa, Safepay and NayaPay are implemented; PayFast and Raast are on the roadmap**
-(scaffolded drivers that throw `UnsupportedFlowException`, never a fake result).
+**JazzCash, EasyPaisa, Safepay, NayaPay and PayFast are implemented; Raast is on the roadmap**
+(a scaffolded driver that throws `UnsupportedFlowException`, never a fake result).
 
 Built and maintained by **[Abbas Aslam](https://github.com/imabbas8)** at **[Debug Flow](https://debugflow.com)**.
 
@@ -24,7 +26,7 @@ PakPay::gateway('jazzcash')->verifyCallback($req); // signed callback
 
 One contract for every gateway. Every driver verifies its own callback signature with a constant-time comparison (`hash_equals`) and refuses to fake flows it does not support.
 
-> **Status:** **JazzCash**, **EasyPaisa**, **Safepay**, **NayaPay** implemented. **PayFast** and **Raast** are scaffolded (resolve and throw `UnsupportedFlowException` until implemented).
+> **Status:** **JazzCash**, **EasyPaisa**, **Safepay**, **NayaPay**, **PayFast** implemented. **Raast** is scaffolded (resolves and throws `UnsupportedFlowException` until an aggregator API is available).
 
 ## Table of contents
 
@@ -269,9 +271,23 @@ NAYAPAY_HASH_KEY=
 NAYAPAY_RETURN_URL=https://your-app.test/payments/nayapay/return
 ```
 
-### PayFast / Raast
+### PayFast
 
-Scaffolded only — env keys (`PAYFAST_*`, `RAAST_*`) exist in `config/pakpay.php` but the drivers are not implemented yet.
+Credentials come from PayFast merchant onboarding (Merchant ID, Merchant
+Name, Secured Key). Base URLs are issued with your account.
+
+```env
+PAYFAST_MERCHANT_ID=
+PAYFAST_MERCHANT_NAME=
+PAYFAST_SECURED_KEY=
+PAYFAST_RETURN_URL=https://your-app.test/payments/payfast/return
+PAYFAST_IPN_URL=https://your-app.test/payments/payfast/ipn
+```
+
+### Raast
+
+Roadmap only — Raast is reached through an aggregator; env keys exist but
+the driver throws `UnsupportedFlowException` rather than faking a result.
 
 ## Usage
 
@@ -731,6 +747,136 @@ is **unknown**, so reconcile with `status()` before retrying. An HTTP
 failed payment. Read-only status inquiries retry with backoff and honour
 `429 Retry-After`.
 
+### Checkout session, capabilities, fake and doctor
+
+`beginCheckout()` returns the redirect **and** the transaction id/tracker, so
+you can store it against the order and reconcile with `status()` later:
+
+```php
+$session = PakPay::beginCheckout($request);
+$order->update(['gateway_txn' => $session->transactionId]);
+return $session->redirect;
+```
+
+Check what a gateway can do with `PakPay::gateway('easypaisa')->supports('refund')`
+instead of catching exceptions. DTOs are immutable and JSON-serializable;
+results carry `gateway` and `createdAt`. Validation errors are
+`ValidationException` (part of the `PakPayException` family), and gateway
+errors expose `gateway()`, `errorCode()` and `httpStatus()`.
+
+Money never touches floats: `PaymentRequest::fromRupees('499.99', 'ORDER-1')`
+is 49999 paisa. Per-request `cancelUrl` (Safepay) and `expiryMinutes`
+(EasyPaisa) are supported.
+
+For your app tests, `PakPay::fake()` swaps every gateway for an in-memory
+fake that records calls. `php artisan pakpay:doctor` checks mode, keys,
+return URLs, endpoints and cache in plain words. `PaymentPaid`,
+`PaymentFailed` and `PaymentRefunded` events fire through the facade, and
+opt-in logging (`PAKPAY_LOGGING=true`) redacts secrets and personal data.
+`PakPay::callbackRoute('jazzcash', $handler)` registers a CSRF-exempt
+callback route that hands your handler the verified result.
+
+Order state guidance: keep orders `pending` until a verified callback or
+`status()` says `paid`/`failed`; a duplicate callback for an already-paid
+order should be acknowledged without fulfilling twice. Sandbox status per
+gateway: JazzCash/EasyPaisa/Safepay/NayaPay/PayFast are implemented; Safepay and PayFast follow their public developer docs, the rest are **not yet sandbox-verified** — verify against your own sandbox account before going
+live. Custom gateways: `PakPay::extend('mygateway', fn () => new MyDriver(...))`
+with a driver implementing the `GatewayDriver` contract. Support policy:
+PHP 8.0+ and Laravel 8-13 are tested in CI on every push.
+
+Roman Urdu quick-start: pehle `composer require pak-pay/pak-pay`, phir
+`.env` mein gateway ki keys aur `PAKPAY_MODE=sandbox` rakho,
+`php artisan pakpay:doctor` chala kar check karo, phir
+`PakPay::beginCheckout($request)` se customer ko gateway par bhejo aur
+callback mein `$result->assertMatches($orderId, $amount)` ke baad hi order
+paid karo.
+
+### PayFast, multi-merchant, payment links
+
+PayFast hosted checkout, status, refund and void are implemented from the
+PayFast developer docs; the secured key stays server-side and IPN signatures
+are verified with `hash_equals`. Multi-merchant: define
+`gateways.jazzcash.profiles.shop2` overrides and call
+`PakPay::gateway('jazzcash', profile: 'shop2')`; a per-gateway `mode`
+overrides the global mode. `PakPay::paymentLink($request)` returns a
+shareable checkout URL with its transaction id, `PakPay::void($txnId)`
+voids where supported, and `PakPay::reconcile($results)` summarises
+settlement counts, amounts, fees and net.
+
+## Sandbox + demo (har gateway)
+
+Demo keys se bina real paisay ke sab chalao:
+
+```bash
+php examples/demo-all-gateways.php   # JazzCash, EasyPaisa, Safepay, NayaPay, PayFast sign/verify + tamper reject
+php examples/demo.php                # JazzCash security demo
+vendor/bin/pest                      # poora test suite (demo keys, Http::fake)
+php artisan pakpay:doctor            # apni config check karo
+```
+
+Sandbox setup har gateway ka:
+
+| Gateway | Sandbox keys kahan se | Mode |
+|---|---|---|
+| JazzCash | sandbox.jazzcash.com.pk merchant portal: Merchant ID, Password, Integrity Salt | `PAKPAY_MODE=sandbox` |
+| EasyPaisa | Telenor Microfinance merchant onboarding: Store ID, 16-byte Hash Key, Account No | `PAKPAY_MODE=sandbox` |
+| Safepay | Dashboard Developers → API keys (test account `sandbox.api.getsafepay.com`), webhook secret | `PAKPAY_MODE=sandbox` |
+| NayaPay | Arc merchant onboarding pack: Merchant ID, API Key, Hash Key | `PAKPAY_MODE=sandbox` |
+| PayFast | Merchant onboarding: Merchant ID, Merchant Name, Secured Key, sandbox base URLs | `PAKPAY_MODE=sandbox` |
+
+Har gateway ka demo flow ek jaisa hai: `beginCheckout()` se customer ko
+bhejo, callback route par `verifyCallback()` + `assertMatches()` ke baad hi
+order paid karo, shak ho to `status()` se confirm karo. Apni app ke tests
+mein `PakPay::fake()` lagao — koi network nahi, koi real paisa nahi. Keys
+kabhi chat, git ya browser mein mat rakho; sirf `.env` mein, server par.
+
+## Har test kya check karta hai (test documentation)
+
+Poora suite: **174 tests, 390 assertions** — PHP 8.0–8.4, Laravel 8–13
+matrix par CI mein chalta hai. Demo keys + `Http::fake()` use hote hain:
+koi real paisa, koi live gateway call nahi.
+
+| Test file | Kya check karta hai | Is se kya hota hai |
+|---|---|---|
+| `BatchOneMoneySafetyTest` | EasyPaisa OTP = processing (paid nahi), duplicate charge/refund/checkout refusal, callback replay reject, amount/order match, partial refund limit | Double charge aur jhooti "paid" kabhi nahi hoti |
+| `BatchTwoValidationNetworkTest` | Mobile/email/CNIC/URL validation, currency check, gateway naam ki ghalti par clear error, mode typo, HTTP timeout/429/network error, array-field callback reject | Ghalat input gateway tak jata hi nahi; network fail = unknown, failed nahi |
+| `BatchThreeApiDxTest` | Immutable DTO, float-free money, structured errors, beginCheckout tracker, supports(), fake(), events, redactor, doctor command | Developer experience aur security dono pakke |
+| `BatchFourQualityTest` | Callback fuzz (tamper/malformed kabhi verify nahi), duplicate in-flight charge, Karachi timezone, redirect token one-time + prefetch | Attacker payload se order paid nahi kar sakta |
+| `BatchFiveSixDemoTest` | PayFast demo checkout/status/refund/IPN tamper, multi-merchant profile, per-gateway mode, payment link, reconciliation | Naye features demo keys se chalte hain |
+| `JazzCashDriverTest` / `EasyPaisaDriverTest` / `SafepayDriverTest` / `NayaPayDriverTest` | Har gateway ka checkout, charge, callback, status, refund flow | Har gateway ka asal flow kaam karta hai |
+| `*SignatureTest` (Unit) | Har gateway ki signature known vector se match, tamper par alag | Signing algorithm sahi hai, badla payload pakra jata hai |
+| `StateMappingTest` | Gateway codes sahi state mein badalte hain, non-JSON par HTTP status error | Pending/failed/paid kabhi mix nahi hote |
+| `ManagerTest` / `CustomDriverTest` / `ScaffoldDriverTest` | Gateway resolve, custom driver extend(), Raast scaffold sach bolta hai | Galat gateway par clear error, jhoota result nahi |
+| `RedirectRouteTest` / `RedirectTtlTest` | One-time redirect token, expiry 410, no-store headers | Credentials URL mein nahi jate, token dobara nahi chalta |
+| `PaymentRequestTest` / `DtoSerialisationTest` / `PaymentStateTest` / `AutoSubmitFormTest` | DTO validation, toArray/fromArray, states, hosted form escaping | Amount paisa mein rehta hai, XSS form se nahi hota |
+
+Test chalana: `vendor/bin/pest` — sab pass hon to samjho sign, verify,
+duplicate protection, validation, network handling aur har gateway ka flow
+theek chal raha hai. Apni app mein `PakPay::fake()` se bina network ke
+apne checkout tests likho.
+
+## Results — jo jo result aya (demo run, 21 Dec 2026)
+
+Demo keys ke sath `php examples/demo-all-gateways.php` chalaya, ye result aya:
+
+| Gateway | Result aya | Is se kya sabit hua |
+|---|---|---|
+| Money / Customer | Rs 499.99 = 49999 paisa, mobile `+923019680302` → `03019680302` | Amount float ke baghair paisa mein, number khud theek ho jata hai |
+| Redactor | `pp_Password` → `[redacted]` | Log mein secret kabhi nahi jata |
+| JazzCash | callback `paid=yes amount=49999`, tamper `rejected OK` | Sahi signature paid, badla amount reject |
+| EasyPaisa | `merchantHashedReq` bana `8BFVY6zz...` | Hosted checkout ki AES signing chalti hai |
+| Safepay | webhook `paid=yes tracker=track_demo` | SHA512 webhook verify hota hai |
+| NayaPay | callback `paid=yes amount=49999` | Signed return verify hota hai |
+| PayFast | IPN `paid=yes amount=49999 paisa` | IPN signature verify, amount paisa mein |
+| Poora suite | **174 passed, 390 assertions** | Har flow, har security check pass |
+| Laravel 8 / PHP 8.0 | **174 passed** (local reproduce karke fix kiya) | Purani Laravel par bhi sab chalta hai |
+| Laravel 12 / PHP 8.3 | **174 passed** | Nayi Laravel par bhi sab chalta hai |
+
+Matlab: har gateway ka sign/verify chal raha hai, tamper reject hota hai,
+duplicate charge rukta hai, aur koi result fake nahi banta. Asal sandbox
+verification har gateway ke apne sandbox account se hogi — keys sirf apni
+machine ki `.env` mein rakho.
+
 ## Security model
 
 - Outgoing payloads are signed (JazzCash: HMAC-SHA256 over sorted `pp_*` fields
@@ -829,7 +975,7 @@ composer install        # installs dev deps (Pest, Testbench)
 composer test           # or: vendor/bin/pest
 ```
 
-Expected result: **153 passing tests (318 assertions)** — all green. ✅
+Expected result: **174 passing tests (390 assertions)** — all green. ✅
 
 > **Note on the dev toolchain.** The package *runtime* supports PHP `^8.0`, but
 > the *test* dependencies do not all go that low: Pest 3 / Testbench 11 need PHP

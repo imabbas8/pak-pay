@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use PakPay\PakPay\DTOs\Customer;
+use PakPay\PakPay\Exceptions\ValidationException;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
@@ -16,19 +17,19 @@ it('normalises Pakistani mobile numbers to local form', function (string $input)
 })->with(['03019680302', '+923019680302', '923019680302', '00923019680302', '0301 968-0302']);
 
 it('rejects a bad mobile, email and CNIC with a clear error', function (): void {
-    expect(fn () => new Customer(mobile: '12345'))->toThrow(InvalidArgumentException::class, 'mobile')
-        ->and(fn () => new Customer(email: 'not-an-email'))->toThrow(InvalidArgumentException::class, 'email')
-        ->and(fn () => new Customer(cnicLast6: '12345'))->toThrow(InvalidArgumentException::class, '6 digits')
-        ->and(fn () => new Customer(cnicLast6: '12345a'))->toThrow(InvalidArgumentException::class, '6 digits');
+    expect(fn () => new Customer(mobile: '12345'))->toThrow(ValidationException::class, 'mobile')
+        ->and(fn () => new Customer(email: 'not-an-email'))->toThrow(ValidationException::class, 'email')
+        ->and(fn () => new Customer(cnicLast6: '12345'))->toThrow(ValidationException::class, '6 digits')
+        ->and(fn () => new Customer(cnicLast6: '12345a'))->toThrow(ValidationException::class, '6 digits');
 });
 
 it('rejects zero/negative refunds and empty transaction ids before any gateway call', function (): void {
     Http::fake();
 
-    expect(fn () => PakPay::gateway('jazzcash')->refund('T1', 0))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => PakPay::gateway('jazzcash')->refund('T1', -500))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => PakPay::gateway('safepay')->refund('', 500))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => PakPay::gateway('jazzcash')->status(''))->toThrow(InvalidArgumentException::class);
+    expect(fn () => PakPay::gateway('jazzcash')->refund('T1', 0))->toThrow(ValidationException::class)
+        ->and(fn () => PakPay::gateway('jazzcash')->refund('T1', -500))->toThrow(ValidationException::class)
+        ->and(fn () => PakPay::gateway('safepay')->refund('', 500))->toThrow(ValidationException::class)
+        ->and(fn () => PakPay::gateway('jazzcash')->status(''))->toThrow(ValidationException::class);
 
     Http::assertNothingSent();
 });
@@ -58,7 +59,7 @@ it('fails loudly on an unknown default gateway', function (): void {
 
 it('rejects a non-https return URL and endpoint', function (): void {
     expect(fn () => new PaymentRequest(amount: 10000, orderId: 'O1', returnUrl: 'http://shop.example/return'))
-        ->toThrow(InvalidArgumentException::class, 'https');
+        ->toThrow(ValidationException::class, 'https');
 
     config()->set('pakpay.gateways.jazzcash.endpoints.sandbox.checkout', 'http://sandbox.jazzcash.example/checkout');
 
@@ -67,11 +68,11 @@ it('rejects a non-https return URL and endpoint', function (): void {
 
 it('gives a clear error for wrong types in fromArray instead of crashing', function (): void {
     expect(fn () => PaymentRequest::fromArray(['amount' => 150.5, 'order_id' => 'O1']))
-        ->toThrow(InvalidArgumentException::class, 'amount')
+        ->toThrow(ValidationException::class, 'amount')
         ->and(fn () => PaymentRequest::fromArray(['amount' => 15000, 'order_id' => ['O1']]))
-        ->toThrow(InvalidArgumentException::class, 'order_id')
+        ->toThrow(ValidationException::class, 'order_id')
         ->and(fn () => Customer::fromArray(['mobile' => ['0301']]))
-        ->toThrow(InvalidArgumentException::class, 'mobile')
+        ->toThrow(ValidationException::class, 'mobile')
         ->and(PaymentRequest::fromArray(['amount' => '15000', 'order_id' => 'O1'])->amount)->toBe(15000);
 });
 

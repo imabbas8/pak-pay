@@ -30,7 +30,7 @@ it('maps the shared NayaPay status vocabulary onto PaymentState', function (stri
 it('strips the Safepay tracker prefix before mapping', function (string $gatewayValue, string $expected): void {
     Http::fake([
         '*client/passport*' => Http::response(['data' => ['token' => 'TKN1']], 200),
-        '*order/v1/*' => Http::response(['data' => ['state' => $gatewayValue]], 200),
+        '*reporter/api/v1/payments/*' => Http::response(['data' => ['tracker' => ['state' => $gatewayValue]]], 200),
     ]);
 
     expect(PakPay::gateway('safepay')->status('track_1')->state)->toBe($expected);

@@ -3,15 +3,16 @@
 declare(strict_types=1);
 
 use PakPay\PakPay\DTOs\Customer;
+use PakPay\PakPay\Exceptions\ValidationException;
 use PakPay\PakPay\DTOs\PaymentRequest;
 
 it('rejects a non-positive amount', function (int $amount): void {
     new PaymentRequest(amount: $amount, orderId: 'ORDER-1');
-})->with([0, -1, -15000])->throws(InvalidArgumentException::class);
+})->with([0, -1, -15000])->throws(ValidationException::class);
 
 it('rejects a blank order id', function (string $orderId): void {
     new PaymentRequest(amount: 10000, orderId: $orderId);
-})->with(['', '   '])->throws(InvalidArgumentException::class);
+})->with(['', '   '])->throws(ValidationException::class);
 
 it('formats paisa as a major-unit decimal string', function (int $paisa, string $expected): void {
     expect((new PaymentRequest(amount: $paisa, orderId: 'ORDER-1'))->amountAsDecimal())->toBe($expected);
@@ -33,7 +34,7 @@ it('normalises the currency to an upper-case ISO code', function (string $given,
 
 it('rejects a currency that is not a 3-letter code', function (string $currency): void {
     new PaymentRequest(amount: 100, orderId: 'ORDER-1', currency: $currency);
-})->with(['', 'PK', 'RUPEE', 'PK1'])->throws(InvalidArgumentException::class);
+})->with(['', 'PK', 'RUPEE', 'PK1'])->throws(ValidationException::class);
 
 it('trims the order id so it cannot differ invisibly from what was signed', function (): void {
     expect((new PaymentRequest(amount: 100, orderId: '  ORDER-1 '))->orderId)->toBe('ORDER-1');

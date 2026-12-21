@@ -100,8 +100,8 @@ abstract class TestCase extends Orchestra
             ],
             'paths' => [
                 'passport' => '/client/passport/v1/token',
-                'order' => '/order/v1/init',
-                'status' => '/order/v1/',
+                'order' => '/order/payments/v3/',
+                'status' => '/reporter/api/v1/payments/',
                 'refund' => '/order/v1/refund',
             ],
         ]);
@@ -126,10 +126,14 @@ abstract class TestCase extends Orchestra
 
         $app['config']->set('pakpay.gateways.payfast', [
             'merchant_id' => 'PF-1',
+            'merchant_name' => 'Demo Shop',
             'secured_key' => 'pf_secret',
             'return_url' => 'https://shop.test/payfast/return',
             'currency' => 'PKR',
-            'endpoints' => ['sandbox' => [], 'production' => []],
+            'endpoints' => [
+                'sandbox' => ['api' => 'https://sandbox.payfast.test', 'checkout' => 'https://sandbox.payfast.test/checkout'],
+                'production' => ['api' => 'https://api.payfast.test', 'checkout' => 'https://api.payfast.test/checkout'],
+            ],
         ]);
 
         $app['config']->set('pakpay.gateways.raast', [

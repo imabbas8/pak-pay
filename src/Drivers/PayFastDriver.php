@@ -4,28 +4,227 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\Drivers;
 
+use PakPay\PakPay\DTOs\CheckoutSession;
+use PakPay\PakPay\DTOs\PaymentRequest;
+use PakPay\PakPay\DTOs\PaymentResult;
+use PakPay\PakPay\DTOs\PaymentStatus;
+use PakPay\PakPay\DTOs\RefundResult;
+use PakPay\PakPay\Enums\PaymentState;
+use PakPay\PakPay\Exceptions\GatewayException;
+use PakPay\PakPay\Exceptions\SignatureVerificationException;
+use PakPay\PakPay\Support\Money;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+
 /**
- * PayFast (Pakistan) gateway driver — SCAFFOLD ONLY.
+ * PayFast (Pakistan) driver — hosted checkout + API status/refund/void.
  *
- * PayFast supports hosted checkout and Raast / SBP instant payments. This stub
- * exists so the gateway can be wired in later; every flow currently inherits
- * the UnsupportedFlowException behaviour from {@see AbstractGatewayDriver}.
+ * Hosted flow (documented): POST /token for an access token, then POST the
+ * signed form (SIGNATURE = md5(merchant_id:merchant_name:amount:basket_id))
+ * to the PayFast checkout URL. The secured key never leaves the server; only
+ * the short-lived access token travels in the form.
  *
- * TODO (Phase 4):
- *  - Implement ACCESS token + hosted checkout (GETTOKEN / form POST).
- *  - Implement Raast / SBP instant via PayFast.
- *  - Implement return + IPN signature verification (hash_equals).
- *  - Implement status inquiry and refund.
+ * API flow: Bearer token, GET /transaction/{id}, POST
+ * /transaction/refund/{id}, POST /transaction/void/{id}. Codes: 00/79
+ * success, 001 pending, 002 timeout.
  *
- * @see https://gopayfast.com  // VERIFY all endpoints + signing against official docs.
+ * @see https://premierpayfast.com/developers/
  */
 final class PayFastDriver extends AbstractGatewayDriver
 {
-    /**
-     * {@inheritDoc}
-     */
     public function name(): string
     {
         return 'payfast';
+    }
+
+    public function capabilities(): array
+    {
+        return ['checkout', 'verifyCallback', 'refund', 'status', 'void'];
+    }
+
+    public function checkout(PaymentRequest $request): RedirectResponse
+    {
+        return $this->beginCheckout($request)->redirect;
+    }
+
+    public function beginCheckout(PaymentRequest $request): CheckoutSession
+    {
+        $this->assertValidRequest($request);
+        $fields = $this->checkoutFields($request);
+        $action = $this->endpoint('checkout');
+        $claim = $this->claimIdempotency('checkout', $request->idempotencyKey ?? $request->orderId, $this->redirectTtl() * 60);
+
+        try {
+            $redirect = $this->hostedRedirect($action, $fields);
+        } catch (\Throwable $e) {
+            $this->releaseIdempotency($claim);
+            throw $e;
+        }
+
+        return new CheckoutSession(redirect: $redirect, transactionId: $request->orderId, gateway: $this->name(), orderId: $request->orderId);
+    }
+
+    /** @return array<string, string> */
+    public function checkoutFields(PaymentRequest $request): array
+    {
+        $merchantId = $this->requireConfig('merchant_id');
+        $merchantName = $this->requireConfig('merchant_name');
+        $amount = $request->amountAsDecimal();
+
+        return array_filter([
+            'MERCHANT_ID' => $merchantId,
+            'MERCHANT_NAME' => $merchantName,
+            'TOKEN' => $this->accessToken($request),
+            'PROCCODE' => '00',
+            'TXNAMT' => $amount,
+            'CUSTOMER_MOBILE_NO' => $request->customer?->mobile,
+            'CUSTOMER_EMAIL_ADDRESS' => $request->customer?->email,
+            'SIGNATURE' => md5($merchantId . ':' . $merchantName . ':' . $amount . ':' . $request->orderId),
+            'VERSION' => 'PAKPAY-1.0',
+            'TXNDESC' => $request->description ?? ('Order ' . $request->orderId),
+            'SUCCESS_URL' => urlencode($request->returnUrl ?? $this->requireConfig('return_url')),
+            'FAILURE_URL' => urlencode($request->cancelUrl ?? $this->config('cancel_url') ?? $request->returnUrl ?? $this->requireConfig('return_url')),
+            'BASKET_ID' => $request->orderId,
+            'ORDER_DATE' => $this->karachiNow()->format('Y-m-d H:i:s'),
+            'CHECKOUT_URL' => urlencode($this->config('ipn_url') ?? $request->returnUrl ?? $this->requireConfig('return_url')),
+            'CURRENCY_CODE' => $request->currency,
+        ], static fn ($v): bool => $v !== null && $v !== '');
+    }
+
+    public function verifyCallback(Request $request): PaymentResult
+    {
+        $payload = $request->all();
+        $this->assertFlatCallback($payload);
+        $provided = (string) ($payload['SIGNATURE'] ?? $request->header('X-PayFast-Signature', ''));
+
+        if ($provided === '') {
+            throw SignatureVerificationException::missing($this->name());
+        }
+
+        $amount = (string) ($payload['TXNAMT'] ?? $payload['txnamt'] ?? '');
+        $basketId = (string) ($payload['BASKET_ID'] ?? $payload['basket_id'] ?? '');
+        $expected = md5($this->requireConfig('merchant_id') . ':' . $this->requireConfig('merchant_name') . ':' . $amount . ':' . $basketId);
+
+        if (! hash_equals(strtolower($expected), strtolower($provided))) {
+            throw SignatureVerificationException::mismatch($this->name());
+        }
+
+        $this->assertCallbackNotReplayed($provided);
+        $code = (string) ($payload['code'] ?? $payload['status_code'] ?? $payload['PROCCODE'] ?? '');
+        $state = $this->mapCode($code);
+
+        return new PaymentResult(
+            gateway: $this->name(),
+            success: PaymentState::isSuccessful($state),
+            state: $state,
+            transactionId: isset($payload['transaction_id']) ? (string) $payload['transaction_id'] : ($basketId !== '' ? $basketId : null),
+            orderId: $basketId !== '' ? $basketId : null,
+            amount: $amount !== '' ? Money::decimalToPaisa($amount) : null,
+            gatewayCode: $code !== '' ? $code : null,
+            message: isset($payload['message']) ? (string) $payload['message'] : null,
+            raw: $payload,
+        );
+    }
+
+    public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
+    {
+        $this->assertRefundInput($txnId, $amount);
+        $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
+        $response = $this->apiCall('POST', '/transaction/refund/' . urlencode($txnId), [
+            'txnamt' => Money::paisaToDecimal($amount),
+            'refund_reason' => 'Customer request',
+            'customer_ip' => $this->config('customer_ip', '127.0.0.1'),
+        ], 'refund');
+        $data = $this->decodeResponse($response);
+        $code = (string) ($data['code'] ?? $data['status_code'] ?? '');
+        $success = in_array($code, ['00', '79'], true);
+
+        if (! $success) {
+            $this->releaseIdempotency($claim);
+        }
+
+        return new RefundResult(
+            gateway: $this->name(), success: $success, transactionId: $txnId,
+            refundId: isset($data['transaction_id']) ? (string) $data['transaction_id'] : null,
+            amount: $amount, gatewayCode: $code !== '' ? $code : null,
+            message: isset($data['message']) ? (string) $data['message'] : null, raw: $data,
+        );
+    }
+
+    public function status(string $txnId): PaymentStatus
+    {
+        $this->assertTransactionId($txnId);
+        $response = $this->apiCall('GET', '/transaction/' . urlencode($txnId), [], 'status inquiry', retryable: true);
+        $data = $this->decodeResponse($response);
+        $code = (string) ($data['code'] ?? $data['status_code'] ?? '');
+
+        return new PaymentStatus(
+            gateway: $this->name(), state: $this->mapCode($code), transactionId: $txnId,
+            amount: isset($data['txnamt']) ? Money::decimalToPaisa((string) $data['txnamt']) : null,
+            gatewayCode: $code !== '' ? $code : null,
+            message: isset($data['status_msg']) ? (string) $data['status_msg'] : (isset($data['message']) ? (string) $data['message'] : null),
+            raw: $data,
+        );
+    }
+
+    public function void(string $txnId): PaymentStatus
+    {
+        $this->assertTransactionId($txnId);
+        $response = $this->apiCall('POST', '/transaction/void/' . urlencode($txnId), [], 'void');
+        $data = $this->decodeResponse($response);
+        $code = (string) ($data['code'] ?? $data['status_code'] ?? '');
+        $success = in_array($code, ['00', '79'], true);
+
+        return new PaymentStatus(
+            gateway: $this->name(),
+            state: $success ? PaymentState::CANCELLED : $this->mapCode($code),
+            transactionId: $txnId, gatewayCode: $code !== '' ? $code : null,
+            message: isset($data['message']) ? (string) $data['message'] : null, raw: $data,
+        );
+    }
+
+    private function mapCode(string $code): string
+    {
+        return match ($code) {
+            '00', '79' => PaymentState::PAID,
+            '001' => PaymentState::PENDING,
+            default => $code === '' || $code === '002' ? PaymentState::UNKNOWN : PaymentState::FAILED,
+        };
+    }
+
+    private function accessToken(?PaymentRequest $request = null): string
+    {
+        $response = $this->gatewayCall(fn () => $this->http()->asForm()->acceptJson()->post(
+            $this->endpoint('api') . '/token',
+            array_filter([
+                'merchant_id' => $this->requireConfig('merchant_id'),
+                'secured_key' => $this->requireConfig('secured_key'),
+                'grant_type' => 'client_credentials',
+                'customer_ip' => $this->config('customer_ip', '127.0.0.1'),
+                'basket_id' => $request?->orderId,
+                'txnamt' => $request?->amountAsDecimal(),
+                'currency_code' => $request?->currency ?? 'PKR',
+            ], static fn ($v): bool => $v !== null)
+        ), 'PayFast access token');
+
+        $data = $this->decodeResponse($response);
+        $token = $data['token'] ?? $data['access_token'] ?? null;
+
+        if (! is_string($token) || $token === '') {
+            throw GatewayException::fromResponse($this->name(), 'PayFast token response did not contain a token.');
+        }
+
+        return $token;
+    }
+
+    /** @param array<string, mixed> $params */
+    private function apiCall(string $method, string $path, array $params, string $action, bool $retryable = false): \Illuminate\Http\Client\Response
+    {
+        $token = $this->accessToken();
+
+        return $this->gatewayCall(fn () => $method === 'GET'
+            ? $this->http()->withToken($token)->acceptJson()->get($this->endpoint('api') . $path, $params)
+            : $this->http()->withToken($token)->asForm()->acceptJson()->post($this->endpoint('api') . $path, $params),
+            $action, $retryable);
     }
 }

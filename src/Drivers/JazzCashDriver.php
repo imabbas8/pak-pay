@@ -51,6 +51,11 @@ final class JazzCashDriver extends AbstractGatewayDriver
         return 'jazzcash';
     }
 
+    public function capabilities(): array
+    {
+        return ['checkout', 'charge', 'verifyCallback', 'refund', 'status'];
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -62,6 +67,11 @@ final class JazzCashDriver extends AbstractGatewayDriver
      * If you would rather render the form yourself, call {@see checkoutForm()}.
      */
     public function checkout(PaymentRequest $request): RedirectResponse
+    {
+        return $this->beginCheckout($request)->redirect;
+    }
+
+    public function beginCheckout(PaymentRequest $request): \PakPay\PakPay\DTOs\CheckoutSession
     {
         $this->assertValidRequest($request);
 
@@ -78,11 +88,18 @@ final class JazzCashDriver extends AbstractGatewayDriver
 
         try {
             // Short-lived server-side stash, so credentials never travel in a URL.
-            return $this->hostedRedirect($action, $fields);
+            $redirect = $this->hostedRedirect($action, $fields);
         } catch (\Throwable $e) {
             $this->releaseIdempotency($claim);
             throw $e;
         }
+
+        return new \PakPay\PakPay\DTOs\CheckoutSession(
+            redirect: $redirect,
+            transactionId: $fields['pp_TxnRefNo'] ?? null,
+            gateway: $this->name(),
+            orderId: $request->orderId,
+        );
     }
 
     /**
@@ -168,6 +185,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
         }
 
         return new PaymentResult(
+            gateway: $this->name(),
             success: $success,
             state: $success ? PaymentState::PAID : PaymentState::FAILED,
             transactionId: isset($data['pp_TxnRefNo']) ? (string) $data['pp_TxnRefNo'] : null,
@@ -217,6 +235,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
         $success = $code === self::SUCCESS_CODE;
 
         return new PaymentResult(
+            gateway: $this->name(),
             success: $success,
             state: $success ? PaymentState::PAID : PaymentState::FAILED,
             transactionId: isset($payload['pp_TxnRefNo']) ? (string) $payload['pp_TxnRefNo'] : null,
@@ -259,6 +278,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
         }
 
         return new RefundResult(
+            gateway: $this->name(),
             success: $success,
             transactionId: $txnId,
             refundId: isset($data['pp_RetreivalReferenceNo']) ? (string) $data['pp_RetreivalReferenceNo'] : null,
@@ -291,6 +311,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
         $code = (string) ($data['pp_ResponseCode'] ?? '');
 
         return new PaymentStatus(
+            gateway: $this->name(),
             state: $this->mapState($code, (string) ($data['pp_Status'] ?? '')),
             transactionId: $txnId,
             amount: isset($data['pp_Amount']) ? (int) $data['pp_Amount'] : null,
@@ -313,7 +334,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
         // VERIFY the allowed window with the JazzCash docs before widening it.
         $expiry = $now->modify('+' . $this->txnExpiryMinutes() . ' minutes');
 
-        return array_filter([
+        $fields = array_filter([
             'pp_Version' => self::VERSION,
             'pp_TxnType' => $txnType,
             'pp_Language' => $this->config('language', 'EN') ?? 'EN',
@@ -333,6 +354,20 @@ final class JazzCashDriver extends AbstractGatewayDriver
             'pp_Description' => $request->description ?? ('Order ' . $request->orderId),
             'pp_ReturnURL' => $request->returnUrl ?? $this->requireConfig('return_url'),
         ], static fn ($value): bool => $value !== null && $value !== '');
+
+        // Merchant meta travels in JazzCash custom fields ppmpf_1..5.
+        $i = 1;
+        foreach ($request->meta as $value) {
+            if ($i > 5) {
+                break;
+            }
+            if (is_scalar($value)) {
+                $fields['ppmpf_' . $i] = (string) $value;
+                $i++;
+            }
+        }
+
+        return $fields;
     }
 
     /**
