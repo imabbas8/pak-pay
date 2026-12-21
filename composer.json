@@ -1,6 +1,6 @@
 {
     "name": "pak-pay/pak-pay",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "description": "A single unified Laravel API for accepting payments through Pakistani payment gateways (JazzCash, EasyPaisa, Safepay, NayaPay implemented; PayFast and Raast on the roadmap).",
     "keywords": [
         "laravel",

@@ -7,7 +7,7 @@
 [![Company](https://img.shields.io/badge/Debug%20Flow-debugflow.com-0b5fff)](https://debugflow.com)
 [![PHP](https://img.shields.io/badge/PHP-8.0%20--%208.4-777BB4?logo=php&logoColor=white)](#requirements)
 [![Laravel](https://img.shields.io/badge/Laravel-8%20--%2013-FF2D20?logo=laravel&logoColor=white)](#requirements)
-[![Tests](https://img.shields.io/badge/tests-135%20passed-success)](#testing)
+[![Tests](https://img.shields.io/badge/tests-153%20passed-success)](#testing)
 [![License](https://img.shields.io/badge/license-MIT-green)](#license)
 
 A single, unified Laravel API for accepting payments through Pakistani payment gateways.
@@ -171,6 +171,9 @@ PAKPAY_ROUTE_PREFIX=pakpay              # URL prefix for the hosted-redirect rou
 PAKPAY_REDIRECT_TTL=10                  # minutes a stashed hosted-checkout payload stays valid
 PAKPAY_IDEMPOTENCY_TTL=86400            # seconds a charge/refund claim is remembered (0 = off)
 PAKPAY_CALLBACK_REPLAY_TTL=86400        # seconds a delivered callback signature is remembered (0 = off)
+PAKPAY_HTTP_TIMEOUT=30                  # seconds before a gateway call times out
+PAKPAY_HTTP_CONNECT_TIMEOUT=10          # seconds to establish the connection
+PAKPAY_HTTP_RETRIES=2                   # retries for read-only status inquiries
 JAZZCASH_HOSTED_SEND_PASSWORD=false     # keep pp_Password out of the browser form (default)
 JAZZCASH_TXN_EXPIRY_MINUTES=60          # how long the customer has to pay
 SAFEPAY_WEBHOOK_DEDUP_TTL=86400         # seconds a webhook signature is remembered (replay defence)
@@ -710,6 +713,24 @@ for the env names. Read at runtime with `config('pakpay.<key>')`:
 No raw card data ever touches your server — only hosted-redirect and
 gateway-tokenized flows are supported.
 
+### Validation and network behaviour
+
+Bad input fails before any gateway call, with a clear message: refund amount
+must be positive, transaction id must not be empty, customer mobile is
+normalised to `03XXXXXXXXX` (`+92...`/`92...` accepted) and checked, CNIC must
+be exactly 6 digits, email must be valid, and the currency must be in the
+supported list (`supported_currencies`, default `['PKR']`). Gateway names are
+forgiving (`JazzCash`, `jazz-cash`, `Easy Paisa` all work), but a
+`PAKPAY_MODE` typo fails loudly instead of silently using the sandbox, and
+gateway/return URLs must be https (http only for localhost in sandbox).
+
+Every gateway call has a timeout (`PAKPAY_HTTP_TIMEOUT`). A network failure
+throws a `network_error` `GatewayException`: the outcome of a timed-out charge
+is **unknown**, so reconcile with `status()` before retrying. An HTTP
+401/500 is reported as a gateway error with its status code, never as a
+failed payment. Read-only status inquiries retry with backoff and honour
+`429 Retry-After`.
+
 ## Security model
 
 - Outgoing payloads are signed (JazzCash: HMAC-SHA256 over sorted `pp_*` fields
@@ -808,7 +829,7 @@ composer install        # installs dev deps (Pest, Testbench)
 composer test           # or: vendor/bin/pest
 ```
 
-Expected result: **135 passing tests (269 assertions)** — all green. ✅
+Expected result: **153 passing tests (318 assertions)** — all green. ✅
 
 > **Note on the dev toolchain.** The package *runtime* supports PHP `^8.0`, but
 > the *test* dependencies do not all go that low: Pest 3 / Testbench 11 need PHP
