@@ -1199,4 +1199,41 @@ their keys come from merchant/developer onboarding. Until those arrive,
 JazzCash, EasyPaisa, NayaPay and PayFast are verified with demo keys and
 the test suite (174 tests), and Safepay is verified on a real sandbox
 account.
+## PakPay v2.5.2 — user guide
+
+PakPay is a local payment gateway integration for Laravel. One unified API
+for five Pakistani gateways: JazzCash, EasyPaisa, Safepay, NayaPay and
+PayFast. Laravel native, secure by default, with payment links and
+multi-merchant support.
+
+### Quick start
+
+```bash
+composer require pak-pay/pak-pay
+php artisan vendor:publish --tag=pakpay-config
+php artisan pakpay:doctor
+```
+
+### What you get
+
+- **Unified API** — one API for all gateways: checkout, charge, refund,
+  status and signed callback verification through the same contract.
+- **5 Gateways** — JazzCash, EasyPaisa, Safepay, NayaPay, PayFast.
+- **Payment Links** — create and share payment links on WhatsApp or email.
+- **Multi-Merchant** — multiple merchants, one dashboard: per-shop
+  credentials through profiles, per-gateway sandbox/production mode.
+- **Secure** — built with security in mind: duplicate charge protection,
+  callback replay protection, amount and order verification on every
+  callback, secrets redacted from logs.
+- **Laravel Native** — seamless installation, facade, events
+  (PaymentPaid, PaymentFailed, PaymentRefunded), a fake driver for your
+  own tests, and `php artisan pakpay:doctor` to check your config.
+
+### Sandbox tested
+
+Safepay sandbox was tested clearly on a real Laravel 13.1 app with a real
+Safepay sandbox account. PakPay v2.5.2 fixes from that test are clean:
+checkout path fixed, status amount fixed, Guzzle 8 support for Laravel 13.
+
+GitHub: https://github.com/imabbas8/pak-pay
 
