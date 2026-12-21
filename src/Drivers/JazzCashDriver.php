@@ -14,7 +14,6 @@ use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Support\AutoSubmitForm;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
@@ -64,6 +63,8 @@ final class JazzCashDriver extends AbstractGatewayDriver
      */
     public function checkout(PaymentRequest $request): RedirectResponse
     {
+        $this->assertValidRequest($request);
+
         $fields = $this->hostedFields($request);
         $action = $this->endpoint('checkout');
 
@@ -130,6 +131,8 @@ final class JazzCashDriver extends AbstractGatewayDriver
      */
     public function charge(PaymentRequest $request): PaymentResult
     {
+        $this->assertValidRequest($request);
+
         $customer = $request->customer;
 
         if ($customer === null || $customer->mobile === null || $customer->mobile === '') {
@@ -149,11 +152,12 @@ final class JazzCashDriver extends AbstractGatewayDriver
         // instead of debiting the wallet twice.
         $claim = $this->claimIdempotency('charge', $request->idempotencyKey ?? $request->orderId);
 
-        $response = Http::asJson()
-            ->acceptJson()
-            ->post($this->endpoint('wallet'), $fields);
+        $response = $this->gatewayCall(
+            fn () => $this->http()->asJson()->acceptJson()->post($this->endpoint('wallet'), $fields),
+            'wallet charge'
+        );
 
-        $data = $this->decodeResponse($response);
+        $data = $this->decodeResponse($response, flat: true);
 
         $code = (string) ($data['pp_ResponseCode'] ?? '');
         $success = $code === self::SUCCESS_CODE;
@@ -187,6 +191,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
     {
         /** @var array<string, mixed> $payload */
         $payload = $request->all();
+        $this->assertFlatCallback($payload);
 
         $provided = isset($payload['pp_SecureHash']) ? (string) $payload['pp_SecureHash'] : '';
 
@@ -228,6 +233,8 @@ final class JazzCashDriver extends AbstractGatewayDriver
      */
     public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
+        $this->assertRefundInput($txnId, $amount);
+
         $fields = [
             'pp_Version' => self::VERSION,
             'pp_TxnType' => 'REFUND',
@@ -241,8 +248,8 @@ final class JazzCashDriver extends AbstractGatewayDriver
 
         $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
 
-        $response = Http::asJson()->acceptJson()->post($this->endpoint('refund'), $fields);
-        $data = $this->decodeResponse($response);
+        $response = $this->gatewayCall(fn () => $this->http()->asJson()->acceptJson()->post($this->endpoint('refund'), $fields), 'refund');
+        $data = $this->decodeResponse($response, flat: true);
 
         $code = (string) ($data['pp_ResponseCode'] ?? '');
         $success = $code === self::SUCCESS_CODE;
@@ -267,6 +274,8 @@ final class JazzCashDriver extends AbstractGatewayDriver
      */
     public function status(string $txnId): PaymentStatus
     {
+        $this->assertTransactionId($txnId);
+
         $fields = [
             'pp_Version' => self::VERSION,
             'pp_TxnType' => 'INQUIRY',
@@ -276,8 +285,8 @@ final class JazzCashDriver extends AbstractGatewayDriver
         ];
         $fields['pp_SecureHash'] = $this->secureHash($fields);
 
-        $response = Http::asJson()->acceptJson()->post($this->endpoint('status'), $fields);
-        $data = $this->decodeResponse($response);
+        $response = $this->gatewayCall(fn () => $this->http()->asJson()->acceptJson()->post($this->endpoint('status'), $fields), 'status inquiry', retryable: true);
+        $data = $this->decodeResponse($response, flat: true);
 
         $code = (string) ($data['pp_ResponseCode'] ?? '');
 

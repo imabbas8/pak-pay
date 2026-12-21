@@ -55,11 +55,43 @@ final class PaymentRequest
             ? trim($idempotencyKey)
             : null;
 
+        $this->description = $description !== null && trim($description) !== ''
+            ? trim($description)
+            : null;
+
+        if ($this->description !== null && preg_match('/[\x00-\x1F\x7F]/', $this->description) === 1) {
+            throw new InvalidArgumentException('PaymentRequest description must not contain control characters.');
+        }
+
+        $this->returnUrl = self::cleanReturnUrl($returnUrl);
+
         if (preg_match('/^[A-Z]{3}$/', $this->currency) !== 1) {
             throw new InvalidArgumentException(
                 "PaymentRequest currency must be a 3-letter ISO 4217 code, got [{$currency}]."
             );
         }
+    }
+
+    private static function cleanReturnUrl(?string $returnUrl): ?string
+    {
+        if ($returnUrl === null || trim($returnUrl) === '') {
+            return null;
+        }
+
+        $returnUrl = trim($returnUrl);
+        $scheme = strtolower((string) parse_url($returnUrl, PHP_URL_SCHEME));
+        $host = strtolower((string) parse_url($returnUrl, PHP_URL_HOST));
+
+        $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1'], true)
+            || str_ends_with($host, '.test');
+
+        if ($host === '' || ($scheme !== 'https' && ! ($scheme === 'http' && $isLocal))) {
+            throw new InvalidArgumentException(
+                'PaymentRequest returnUrl must be an https URL (http is only allowed for localhost in development).'
+            );
+        }
+
+        return $returnUrl;
     }
 
     /**
@@ -98,17 +130,65 @@ final class PaymentRequest
      */
     public static function fromArray(array $data): self
     {
+        $amount = $data['amount'] ?? null;
+
+        if (is_string($amount) && preg_match('/^\d+$/', trim($amount)) === 1) {
+            $amount = (int) trim($amount);
+        }
+
+        if (! is_int($amount)) {
+            throw new InvalidArgumentException(
+                'PaymentRequest amount must be an integer in paisa, got ' . get_debug_type($amount) . '.'
+            );
+        }
+
+        $customer = $data['customer'] ?? null;
+
+        if ($customer !== null && ! $customer instanceof Customer && ! is_array($customer)) {
+            throw new InvalidArgumentException(
+                'PaymentRequest customer must be a Customer or an array, got ' . get_debug_type($customer) . '.'
+            );
+        }
+
+        $meta = $data['meta'] ?? [];
+
+        if (! is_array($meta)) {
+            throw new InvalidArgumentException(
+                'PaymentRequest meta must be an array, got ' . get_debug_type($meta) . '.'
+            );
+        }
+
         return new self(
-            amount: (int) ($data['amount'] ?? 0),
-            orderId: (string) ($data['order_id'] ?? ''),
-            currency: (string) ($data['currency'] ?? 'PKR'),
-            description: isset($data['description']) ? (string) $data['description'] : null,
-            customer: isset($data['customer']) && is_array($data['customer'])
-                ? Customer::fromArray($data['customer'])
-                : null,
-            returnUrl: isset($data['return_url']) ? (string) $data['return_url'] : null,
-            meta: is_array($data['meta'] ?? null) ? $data['meta'] : [],
-            idempotencyKey: isset($data['idempotency_key']) ? (string) $data['idempotency_key'] : null,
+            amount: $amount,
+            orderId: self::stringField($data, 'order_id', allowInt: true) ?? '',
+            currency: self::stringField($data, 'currency') ?? 'PKR',
+            description: self::stringField($data, 'description'),
+            customer: $customer instanceof Customer
+                ? $customer
+                : (is_array($customer) ? Customer::fromArray($customer) : null),
+            returnUrl: self::stringField($data, 'return_url'),
+            meta: $meta,
+            idempotencyKey: self::stringField($data, 'idempotency_key'),
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private static function stringField(array $data, string $field, bool $allowInt = false): ?string
+    {
+        $value = $data[$field] ?? null;
+
+        if ($value === null) {
+            return null;
+        }
+
+        if (is_string($value) || ($allowInt && is_int($value))) {
+            return (string) $value;
+        }
+
+        throw new InvalidArgumentException(
+            "PaymentRequest {$field} must be a string, got " . get_debug_type($value) . '.'
         );
     }
 }

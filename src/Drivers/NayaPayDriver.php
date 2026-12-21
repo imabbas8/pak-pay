@@ -13,7 +13,6 @@ use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 
 /**
  * NayaPay (Arc) gateway driver — hosted checkout / redirect (embed) only.
@@ -48,6 +47,8 @@ final class NayaPayDriver extends AbstractGatewayDriver
      */
     public function checkout(PaymentRequest $request): RedirectResponse
     {
+        $this->assertValidRequest($request);
+
         $fields = $this->checkoutFields($request);
         $action = $this->endpoint('checkout');
 
@@ -106,6 +107,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
     {
         /** @var array<string, mixed> $payload */
         $payload = $request->all();
+        $this->assertFlatCallback($payload);
 
         $provided = isset($payload[self::SIGNATURE_FIELD]) ? (string) $payload[self::SIGNATURE_FIELD] : '';
 
@@ -144,9 +146,11 @@ final class NayaPayDriver extends AbstractGatewayDriver
      */
     public function status(string $txnId): PaymentStatus
     {
-        $response = Http::withHeaders(['Authorization' => 'Bearer ' . $this->requireConfig('api_key')])
+        $this->assertTransactionId($txnId);
+
+        $response = $this->gatewayCall(fn () => $this->http()->withHeaders(['Authorization' => 'Bearer ' . $this->requireConfig('api_key')])
             ->acceptJson()
-            ->get($this->endpoint('status'), ['order_id' => $txnId]);
+            ->get($this->endpoint('status'), ['order_id' => $txnId]), 'status inquiry', retryable: true);
 
         if (! $response->successful()) {
             throw GatewayException::fromResponse($this->name(), 'Status inquiry failed.', (string) $response->status());

@@ -12,7 +12,6 @@ use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 
 /**
  * EasyPaisa (Telenor Microfinance Bank) gateway driver.
@@ -49,6 +48,8 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
      */
     public function checkout(PaymentRequest $request): RedirectResponse
     {
+        $this->assertValidRequest($request);
+
         $fields = $this->checkoutFields($request);
         $action = $this->endpoint('checkout');
 
@@ -99,6 +100,8 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
      */
     public function charge(PaymentRequest $request): PaymentResult
     {
+        $this->assertValidRequest($request);
+
         $customer = $request->customer;
 
         if ($customer === null || $customer->mobile === null || $customer->mobile === '') {
@@ -117,12 +120,12 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
 
         $claim = $this->claimIdempotency('charge', $request->idempotencyKey ?? $request->orderId);
 
-        $response = Http::withHeaders([
+        $response = $this->gatewayCall(fn () => $this->http()->withHeaders([
             // EasyPaisa REST expects Basic credentials. // VERIFY header name/format.
             'Credentials' => base64_encode($this->requireConfig('account_num') . ':' . $this->requireConfig('hash_key')),
-        ])->acceptJson()->asJson()->post($this->endpoint('mobile_account'), array_filter($payload, static fn ($v) => $v !== null));
+        ])->acceptJson()->asJson()->post($this->endpoint('mobile_account'), array_filter($payload, static fn ($v) => $v !== null)), 'mobile account charge');
 
-        $data = $this->decodeResponse($response);
+        $data = $this->decodeResponse($response, flat: true);
 
         $code = (string) ($data['responseCode'] ?? '');
 
@@ -170,6 +173,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
     {
         /** @var array<string, mixed> $payload */
         $payload = $request->all();
+        $this->assertFlatCallback($payload);
 
         $provided = isset($payload['signature']) ? (string) $payload['signature'] : '';
 
@@ -208,17 +212,19 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
      */
     public function status(string $txnId): PaymentStatus
     {
+        $this->assertTransactionId($txnId);
+
         // VERIFY request body + auth with the EasyPaisa REST inquiry guide.
         $payload = [
             'orderId' => $txnId,
             'storeId' => $this->requireConfig('store_id'),
         ];
 
-        $response = Http::withHeaders([
+        $response = $this->gatewayCall(fn () => $this->http()->withHeaders([
             'Credentials' => base64_encode($this->requireConfig('account_num') . ':' . $this->requireConfig('hash_key')),
-        ])->acceptJson()->asJson()->post($this->endpoint('status'), $payload);
+        ])->acceptJson()->asJson()->post($this->endpoint('status'), $payload), 'status inquiry', retryable: true);
 
-        $data = $this->decodeResponse($response);
+        $data = $this->decodeResponse($response, flat: true);
         $code = (string) ($data['responseCode'] ?? '');
 
         return new PaymentStatus(

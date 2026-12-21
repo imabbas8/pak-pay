@@ -14,10 +14,14 @@ use PakPay\PakPay\Exceptions\DuplicatePaymentException;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response as HttpResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use InvalidArgumentException;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Support\Str;
@@ -50,6 +54,13 @@ abstract class AbstractGatewayDriver implements GatewayDriver
         protected array $config,
         protected string $mode = 'sandbox',
     ) {
+        if (! in_array($mode, ['sandbox', 'production'], true)) {
+            throw GatewayException::fromResponse(
+                'pakpay',
+                "Invalid PAKPAY_MODE [{$mode}]: use 'sandbox' or 'production'. Refusing to guess, "
+                . 'because guessing sandbox in production (or the reverse) loses real payments.'
+            );
+        }
     }
 
     /**
@@ -86,6 +97,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      */
     public function refund(string $txnId, int $amount): RefundResult
     {
+        $this->assertRefundInput($txnId, $amount);
         throw UnsupportedFlowException::make($this->name(), 'refund');
     }
 
@@ -94,7 +106,156 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      */
     public function status(string $txnId): PaymentStatus
     {
+        $this->assertTransactionId($txnId);
         throw UnsupportedFlowException::make($this->name(), 'status');
+    }
+
+    /**
+     * Validate a payment request against this gateway before any money moves:
+     * supported currency and an https return URL in production.
+     */
+    protected function assertValidRequest(PaymentRequest $request): void
+    {
+        $supported = $this->config['supported_currencies']
+            ?? config('pakpay.supported_currencies', ['PKR']);
+
+        $supported = array_map(
+            static fn ($c): string => strtoupper(trim((string) $c)),
+            is_array($supported) ? $supported : ['PKR']
+        );
+
+        if (! in_array($request->currency, $supported, true)) {
+            throw GatewayException::fromResponse(
+                $this->name(),
+                "Currency [{$request->currency}] is not supported by this gateway. Supported: "
+                . implode(', ', $supported) . '.'
+            );
+        }
+
+        foreach (['return_url', 'cancel_url'] as $key) {
+            $url = $key === 'return_url'
+                ? ($request->returnUrl ?? $this->config('return_url'))
+                : $this->config('cancel_url');
+
+            if ($url !== null && $url !== '') {
+                $this->assertSafeUrl($url, $key);
+            }
+        }
+    }
+
+    protected function assertRefundInput(string $txnId, int $amount): void
+    {
+        $this->assertTransactionId($txnId);
+
+        if ($amount <= 0) {
+            throw new InvalidArgumentException('Refund amount must be a positive integer in paisa.');
+        }
+    }
+
+    protected function assertTransactionId(string $txnId): void
+    {
+        if (trim($txnId) === '') {
+            throw new InvalidArgumentException('Transaction id must not be empty.');
+        }
+    }
+
+    /**
+     * An https URL, or http only for a local development host in sandbox.
+     */
+    protected function assertSafeUrl(string $url, string $label): void
+    {
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1'], true)
+            || str_ends_with($host, '.test');
+
+        if ($host === '' || $scheme === 'https') {
+            if ($host !== '') {
+                return;
+            }
+        }
+
+        if ($scheme === 'http' && $isLocal && ! $this->isProduction()) {
+            return;
+        }
+
+        throw GatewayException::fromResponse(
+            $this->name(),
+            "Unsafe {$label} [{$url}]: gateway URLs must use https"
+            . ($this->isProduction() ? ' in production.' : ' (http is only allowed for localhost in sandbox).')
+        );
+    }
+
+    /**
+     * A pre-configured HTTP client: every gateway call gets the configured
+     * timeout instead of hanging a checkout forever.
+     */
+    protected function http(): PendingRequest
+    {
+        $timeout = (int) config('pakpay.http_timeout', 30);
+        $connect = (int) config('pakpay.http_connect_timeout', 10);
+
+        return Http::timeout($timeout > 0 ? $timeout : 30)
+            ->connectTimeout($connect > 0 ? $connect : 10);
+    }
+
+    /**
+     * Run a gateway HTTP call, turning a network failure into a clear
+     * network_error instead of a raw connection exception. The outcome of a
+     * money-moving call that timed out is UNKNOWN — reconcile with status()
+     * before retrying. Safe (read-only) calls may retry with backoff and
+     * honour a 429 Retry-After within a small cap.
+     *
+     * @param callable(): HttpResponse $call
+     */
+    protected function gatewayCall(callable $call, string $action, bool $retryable = false): HttpResponse
+    {
+        $retries = $retryable ? max(0, (int) config('pakpay.http_retries', 2)) : 0;
+        $attempt = 0;
+
+        while (true) {
+            try {
+                $response = $call();
+            } catch (ConnectionException $e) {
+                if ($attempt < $retries) {
+                    $attempt++;
+                    usleep(200_000 * $attempt);
+                    continue;
+                }
+
+                throw GatewayException::fromResponse(
+                    $this->name(),
+                    "network_error: could not reach the gateway for {$action}. "
+                    . 'The outcome is unknown — check status() before retrying so the customer is not charged twice.',
+                    'network_error'
+                );
+            }
+
+            if ($response->status() === 429 && $attempt < $retries) {
+                $attempt++;
+                $retryAfter = (int) $response->header('Retry-After', '0');
+                usleep(min(max($retryAfter, 0), 5) * 1_000_000 ?: 200_000 * $attempt);
+                continue;
+            }
+
+            return $response;
+        }
+    }
+
+    /**
+     * Reject a callback payload carrying array/object field values: gateways
+     * send flat scalars, and an array signature field must be a signature
+     * error, not a crash or a silently-ignored field.
+     *
+     * @param array<string, mixed> $payload
+     */
+    protected function assertFlatCallback(array $payload): void
+    {
+        foreach ($payload as $key => $value) {
+            if (is_array($value) || is_object($value)) {
+                throw SignatureVerificationException::mismatch($this->name());
+            }
+        }
     }
 
     /**
@@ -204,6 +365,11 @@ abstract class AbstractGatewayDriver implements GatewayDriver
 
         if (! is_string($url) || $url === '') {
             throw GatewayException::missingConfig($this->name(), "endpoints.{$env}.{$key}");
+        }
+
+        // Some "endpoints" are plain environment names (Safepay), not URLs.
+        if (str_contains($url, '://')) {
+            $this->assertSafeUrl($url, "endpoint {$key}");
         }
 
         return $url;
@@ -410,8 +576,37 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      *
      * @throws GatewayException If the body is not valid JSON.
      */
-    protected function decodeResponse(HttpResponse $response): array
+    protected function decodeResponse(HttpResponse $response, bool $flat = false): array
     {
-        return $this->decode($response->body(), $response->status());
+        if ($response->status() >= 400) {
+            // An HTTP error is a gateway/transport failure, never a payment
+            // result: reporting it as "payment failed" would lie to the
+            // customer and could hide a charge that actually went through.
+            $data = json_decode($response->body(), true);
+            $message = is_array($data)
+                ? (string) ($data['message'] ?? $data['responseDesc'] ?? $data['pp_ResponseMessage'] ?? 'Gateway returned an HTTP error.')
+                : 'Gateway returned an HTTP error.';
+
+            throw GatewayException::fromResponse(
+                $this->name(),
+                $message,
+                $response->status() === 429 ? 'rate_limited' : (string) $response->status()
+            );
+        }
+
+        $data = $this->decode($response->body(), $response->status());
+
+        if ($flat) {
+            foreach ($data as $key => $value) {
+                if (is_array($value) || is_object($value)) {
+                    throw GatewayException::fromResponse(
+                        $this->name(),
+                        "Unexpected gateway response: field [{$key}] should be a scalar value."
+                    );
+                }
+            }
+        }
+
+        return $data;
     }
 }

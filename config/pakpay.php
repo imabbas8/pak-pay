@@ -82,6 +82,37 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | HTTP Timeouts + Retries
+    |--------------------------------------------------------------------------
+    |
+    | Every gateway call gets these timeouts (seconds) instead of hanging a
+    | checkout forever. A timed-out money-moving call has an UNKNOWN outcome:
+    | reconcile with status() before retrying. Read-only status inquiries
+    | retry up to http_retries times with backoff, honouring 429 Retry-After.
+    |
+    */
+
+    'http_timeout' => (int) env('PAKPAY_HTTP_TIMEOUT', 30),
+
+    'http_connect_timeout' => (int) env('PAKPAY_HTTP_CONNECT_TIMEOUT', 10),
+
+    'http_retries' => (int) env('PAKPAY_HTTP_RETRIES', 2),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Supported Currencies
+    |--------------------------------------------------------------------------
+    |
+    | Currencies a payment request may use. Pakistani gateways settle in PKR;
+    | add a code here (or per-gateway with 'supported_currencies') only when
+    | your gateway account really supports it.
+    |
+    */
+
+    'supported_currencies' => ['PKR'],
+
+    /*
+    |--------------------------------------------------------------------------
     | Gateways
     |--------------------------------------------------------------------------
     |

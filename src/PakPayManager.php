@@ -37,10 +37,36 @@ class PakPayManager extends Manager
      */
     public function getDefaultDriver(): string
     {
-        /** @var string $default */
         $default = $this->config->get('pakpay.default', 'jazzcash');
 
-        return $default;
+        if (! is_string($default) || trim($default) === '') {
+            throw GatewayException::fromResponse(
+                'pakpay',
+                'No default gateway configured. Set PAKPAY_GATEWAY to one of: '
+                . 'jazzcash, easypaisa, safepay, nayapay, payfast, raast.'
+            );
+        }
+
+        return self::normaliseGatewayName($default);
+    }
+
+    /**
+     * Accept the spellings merchants actually type: JazzCash, jazz-cash,
+     * Easy Paisa, naya_pay — all resolve to the canonical driver key.
+     * Unknown names are returned as-is so custom drivers keep working.
+     */
+    public static function normaliseGatewayName(string $name): string
+    {
+        $key = strtolower(str_replace(['-', '_', ' '], '', trim($name)));
+
+        return [
+            'jazzcash' => 'jazzcash',
+            'easypaisa' => 'easypaisa',
+            'safepay' => 'safepay',
+            'nayapay' => 'nayapay',
+            'payfast' => 'payfast',
+            'raast' => 'raast',
+        ][$key] ?? trim($name);
     }
 
     /**
@@ -50,8 +76,18 @@ class PakPayManager extends Manager
      */
     public function gateway(?string $name = null): GatewayDriver
     {
-        /** @var GatewayDriver $driver */
-        $driver = $this->driver($name);
+        $resolved = $name === null ? null : self::normaliseGatewayName($name);
+
+        try {
+            /** @var GatewayDriver $driver */
+            $driver = $this->driver($resolved);
+        } catch (\InvalidArgumentException $e) {
+            throw GatewayException::fromResponse(
+                'pakpay',
+                'Unknown gateway [' . ($name ?? $this->getDefaultDriver()) . ']. Known gateways: '
+                . 'jazzcash, easypaisa, safepay, nayapay, payfast, raast.'
+            );
+        }
 
         return $driver;
     }
@@ -128,10 +164,18 @@ class PakPayManager extends Manager
      */
     protected function mode(): string
     {
-        /** @var string $mode */
         $mode = $this->config->get('pakpay.mode', 'sandbox');
+        $mode = is_string($mode) ? strtolower(trim($mode)) : '';
 
-        return $mode === 'production' ? 'production' : 'sandbox';
+        if (! in_array($mode, ['sandbox', 'production'], true)) {
+            throw GatewayException::fromResponse(
+                'pakpay',
+                "Invalid PAKPAY_MODE [{$mode}]: use 'sandbox' or 'production'. "
+                . 'Refusing to guess, because a typo must never silently send real payments to a sandbox.'
+            );
+        }
+
+        return $mode;
     }
 
     /**

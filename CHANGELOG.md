@@ -4,6 +4,46 @@ All notable changes to `pak-pay/pak-pay` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-21
+
+Validation and network hardening: bad input fails clearly before any gateway
+call, and a network problem is never reported as a payment result.
+
+### Added
+- Customer validation: Pakistani mobile numbers are normalised to
+  `03XXXXXXXXX` (`+92...`, `92...`, `0092...` accepted) and checked; email
+  format and exactly-6-digit CNIC are validated.
+- Refund amount must be positive and transaction ids non-empty, checked
+  before any gateway call.
+- Currency is checked against the supported list
+  (`pakpay.supported_currencies`, default `['PKR']`, overridable per gateway).
+- Gateway names are forgiving: `JazzCash`, `jazz-cash`, `Easy Paisa` and
+  `naya_pay` all resolve. An unknown gateway or default gives a clear error
+  listing the known gateways.
+- `PaymentRequest::fromArray()` / `Customer::fromArray()` reject wrong types
+  with a named-field error instead of crashing or silently casting.
+- HTTP timeouts on every gateway call (`PAKPAY_HTTP_TIMEOUT`,
+  `PAKPAY_HTTP_CONNECT_TIMEOUT`). Status inquiries retry with backoff
+  (`PAKPAY_HTTP_RETRIES`) and honour `429 Retry-After`.
+
+### Changed
+- A `PAKPAY_MODE` typo now fails loudly instead of silently falling back to
+  sandbox.
+- Gateway endpoint and return URLs must be https (http only for localhost in
+  sandbox).
+- A network failure throws a `network_error` `GatewayException` warning that
+  the outcome is unknown; an HTTP 401/500 is a gateway error with its status
+  code, never a "payment failed" result. Array/object fields in a gateway
+  response or callback are rejected cleanly instead of crashing.
+- Safepay passport tokens are fetched under a lock (no stampede), and token /
+  webhook-dedup cache keys are scoped per merchant account.
+  `safepay.webhook_dedup_ttl = 0` now disables webhook dedup for merchants who
+  prefer gateway retries and handle fulfilment idempotently themselves.
+
+### Notes
+- Per-gateway order-id / description / amount limits still need each
+  gateway's official documentation before they can be enforced safely.
+
 ## [2.1.0] - 2026-12-21
 
 A money-safety release: duplicates and replays are refused before they can
