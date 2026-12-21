@@ -1179,4 +1179,24 @@ parsing from the real response, and Guzzle 8 support for Laravel 13.
 JazzCash and EasyPaisa sandbox keys are issued through merchant/developer
 onboarding; their portals were not issuing keys at test time, so those two
 remain demo-key verified only until onboarding keys arrive.
+### What was tested with a real Safepay sandbox account
+
+Tested by the maintainer on Laravel 13.1 (PHP 8.3) with a real Safepay
+sandbox account, keys kept only in the local `.env`:
+
+| Step | Result |
+| --- | --- |
+| Install on Laravel 13.1 | Needed Guzzle 8 allowance, fixed in v2.5.2 |
+| `php artisan pakpay:doctor` | Ran, reported missing keys per gateway |
+| `beginCheckout()` Safepay | Tracker created (`track_...`) |
+| Hosted checkout URL | Opened after fixing sandbox path to `/embedded/` |
+| `status(tracker)` | `pending`, gateway code `TRACKER_STARTED` |
+| Amount in status | Rs 150.00 (15000 paisa), parsing fixed in v2.5.2 |
+| Webhook secret | Not set during this test, checkout still worked |
+
+JazzCash and EasyPaisa sandbox portals were not issuing keys at test time;
+their keys come from merchant/developer onboarding. Until those arrive,
+JazzCash, EasyPaisa, NayaPay and PayFast are verified with demo keys and
+the test suite (174 tests), and Safepay is verified on a real sandbox
+account.
 
