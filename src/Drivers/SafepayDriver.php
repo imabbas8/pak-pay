@@ -275,8 +275,8 @@ final class SafepayDriver extends AbstractGatewayDriver
             gateway: $this->name(),
             state: $this->mapState($statusValue),
             transactionId: $txnId,
-            amount: Arr::get($data, 'data.tracker.purchase_totals.quote_amount.amount') !== null
-                ? (int) Arr::get($data, 'data.tracker.purchase_totals.quote_amount.amount')
+            amount: (Arr::get($data, 'data.purchase_totals.quote_amount.amount') ?? Arr::get($data, 'data.tracker.purchase_totals.quote_amount.amount')) !== null
+                ? (int) (Arr::get($data, 'data.purchase_totals.quote_amount.amount') ?? Arr::get($data, 'data.tracker.purchase_totals.quote_amount.amount'))
                 : (Arr::get($data, 'data.amount') !== null ? (int) Arr::get($data, 'data.amount') : null),
             gatewayCode: $statusValue !== '' ? $statusValue : null,
             message: Arr::get($data, 'data.message') !== null ? (string) Arr::get($data, 'data.message') : null,

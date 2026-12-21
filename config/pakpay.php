@@ -226,7 +226,7 @@ return [
                 // Hosts and paths per the Safepay docs.
                 'sandbox' => [
                     'api' => 'https://sandbox.api.getsafepay.com',
-                    'checkout' => 'https://sandbox.api.getsafepay.com/checkout/pay', // VERIFY
+                    'checkout' => 'https://sandbox.api.getsafepay.com/embedded/',
                     'environment' => 'sandbox',
                 ],
                 'production' => [
