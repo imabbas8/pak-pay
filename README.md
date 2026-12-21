@@ -1168,3 +1168,15 @@ via [GitHub Actions](.github/workflows/tests.yml).
 PakPay is open-source software licensed under the **MIT license**.
 
 © 2026 Abbas Aslam — [Debug Flow](https://debugflow.com).
+## Sandbox verified (21 Dec 2026)
+
+Safepay sandbox was tested end to end on a real Laravel 13.1 app with a real
+Safepay sandbox account: tracker created, hosted checkout opened, status
+returned `pending` / `TRACKER_STARTED` before payment. Fixes from that test
+ship in v2.5.2: Safepay sandbox checkout path `/embedded/`, status amount
+parsing from the real response, and Guzzle 8 support for Laravel 13.
+
+JazzCash and EasyPaisa sandbox keys are issued through merchant/developer
+onboarding; their portals were not issuing keys at test time, so those two
+remain demo-key verified only until onboarding keys arrive.
+
