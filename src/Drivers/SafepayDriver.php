@@ -63,7 +63,18 @@ final class SafepayDriver extends AbstractGatewayDriver
      */
     public function checkout(PaymentRequest $request): RedirectResponse
     {
-        $tracker = $this->initOrder($request);
+        $claim = $this->claimIdempotency(
+            'checkout',
+            $request->idempotencyKey ?? $request->orderId,
+            $this->redirectTtl() * 60
+        );
+
+        try {
+            $tracker = $this->initOrder($request);
+        } catch (\Throwable $e) {
+            $this->releaseIdempotency($claim);
+            throw $e;
+        }
 
         $params = http_build_query(array_filter([
             'beacon' => $tracker,
@@ -85,10 +96,23 @@ final class SafepayDriver extends AbstractGatewayDriver
      */
     public function smartButtonData(PaymentRequest $request): array
     {
+        $claim = $this->claimIdempotency(
+            'checkout',
+            $request->idempotencyKey ?? $request->orderId,
+            $this->redirectTtl() * 60
+        );
+
+        try {
+            $tracker = $this->initOrder($request);
+        } catch (\Throwable $e) {
+            $this->releaseIdempotency($claim);
+            throw $e;
+        }
+
         return [
             'environment' => $this->endpoint('environment'),
             'clientKey' => $this->requireConfig('client_key'),
-            'tracker' => $this->initOrder($request),
+            'tracker' => $tracker,
             'orderId' => $request->orderId,
             'amount' => (string) $request->amount,
             'currency' => $request->currency,
@@ -153,8 +177,10 @@ final class SafepayDriver extends AbstractGatewayDriver
     /**
      * {@inheritDoc}
      */
-    public function refund(string $txnId, int $amount): RefundResult
+    public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
+        $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
+
         $response = $this->withPassport(fn (string $token): HttpResponse => Http::withToken($token)
             ->acceptJson()
             ->asJson()
@@ -164,6 +190,9 @@ final class SafepayDriver extends AbstractGatewayDriver
             ]));
 
         if (! $response->successful()) {
+            // The gateway refused the request itself, so no refund was
+            // created and the attempt is safe to retry.
+            $this->releaseIdempotency($claim);
             throw GatewayException::fromResponse($this->name(), 'Refund request failed.', (string) $response->status());
         }
 
@@ -174,12 +203,17 @@ final class SafepayDriver extends AbstractGatewayDriver
         // a success, and reporting it as one would strand the customer.
         $stateValue = (string) (Arr::get($data, 'data.state') ?? Arr::get($data, 'data.status') ?? '');
         $state = $stateValue === '' ? null : $this->mapState($stateValue);
+        $success = $state === null || $state !== PaymentState::FAILED && $state !== PaymentState::CANCELLED;
+
+        if (! $success) {
+            $this->releaseIdempotency($claim);
+        }
 
         return new RefundResult(
-            success: $state === null || $state !== PaymentState::FAILED && $state !== PaymentState::CANCELLED,
+            success: $success,
             transactionId: $txnId,
             refundId: Arr::get($data, 'data.refund_id') !== null ? (string) Arr::get($data, 'data.refund_id') : null,
-            amount: $amount,
+            amount: Arr::get($data, 'data.amount') !== null ? (int) Arr::get($data, 'data.amount') : $amount,
             gatewayCode: $stateValue !== '' ? $stateValue : (string) $response->status(),
             message: Arr::get($data, 'data.message') !== null ? (string) Arr::get($data, 'data.message') : null,
             raw: $data,

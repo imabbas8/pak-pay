@@ -61,6 +61,27 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Idempotency + Callback Replay Windows
+    |--------------------------------------------------------------------------
+    |
+    | How many seconds a charge/refund idempotency claim and a delivered
+    | callback signature are remembered. A repeat inside the window is
+    | refused instead of moving money twice or accepting a replayed
+    | callback. Hosted checkout claims use the redirect TTL instead, so an
+    | abandoned checkout can be restarted once its redirect has expired.
+    |
+    | These guards use the cache and are best-effort: the durable duplicate
+    | protection is a unique constraint on the order in your own database.
+    | Set either value to 0 to disable that guard.
+    |
+    */
+
+    'idempotency_ttl' => (int) env('PAKPAY_IDEMPOTENCY_TTL', 86400),
+
+    'callback_replay_ttl' => (int) env('PAKPAY_CALLBACK_REPLAY_TTL', 86400),
+
+    /*
+    |--------------------------------------------------------------------------
     | Gateways
     |--------------------------------------------------------------------------
     |

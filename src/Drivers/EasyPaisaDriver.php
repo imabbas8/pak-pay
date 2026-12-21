@@ -10,7 +10,6 @@ use PakPay\PakPay\DTOs\PaymentStatus;
 use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
-use DateTimeImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -50,7 +49,21 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
      */
     public function checkout(PaymentRequest $request): RedirectResponse
     {
-        return $this->hostedRedirect($this->endpoint('checkout'), $this->checkoutFields($request));
+        $fields = $this->checkoutFields($request);
+        $action = $this->endpoint('checkout');
+
+        $claim = $this->claimIdempotency(
+            'checkout',
+            $request->idempotencyKey ?? $request->orderId,
+            $this->redirectTtl() * 60
+        );
+
+        try {
+            return $this->hostedRedirect($action, $fields);
+        } catch (\Throwable $e) {
+            $this->releaseIdempotency($claim);
+            throw $e;
+        }
     }
 
     /**
@@ -67,7 +80,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
             'paymentMethod' => 'InitialRequest',
             'postBackURL' => $request->returnUrl ?? $this->requireConfig('return_url'),
             'storeId' => $this->requireConfig('store_id'),
-            'expiryDate' => (new DateTimeImmutable('+1 day'))->format('Ymd His'),
+            'expiryDate' => $this->karachiNow()->modify('+1 day')->format('Ymd His'),
         ], static fn ($value): bool => $value !== null && $value !== '');
 
         $fields = $params;
@@ -102,6 +115,8 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
             'emailAddress' => $customer->email,
         ];
 
+        $claim = $this->claimIdempotency('charge', $request->idempotencyKey ?? $request->orderId);
+
         $response = Http::withHeaders([
             // EasyPaisa REST expects Basic credentials. // VERIFY header name/format.
             'Credentials' => base64_encode($this->requireConfig('account_num') . ':' . $this->requireConfig('hash_key')),
@@ -110,14 +125,30 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         $data = $this->decodeResponse($response);
 
         $code = (string) ($data['responseCode'] ?? '');
-        $success = $code === self::SUCCESS_CODE;
+
+        // A successful initiate only issues the OTP: the customer has not
+        // paid yet, so this is PROCESSING with success=false, never PAID.
+        // A refusal is FAILED (retryable), not PENDING; an empty code is
+        // UNKNOWN and keeps the idempotency claim, because the outcome is
+        // not known. // VERIFY the full response-code table with EasyPaisa.
+        $state = match (true) {
+            $code === self::SUCCESS_CODE => PaymentState::PROCESSING,
+            $code === '' => PaymentState::UNKNOWN,
+            default => PaymentState::FAILED,
+        };
+
+        if ($state === PaymentState::FAILED) {
+            $this->releaseIdempotency($claim);
+        }
+
+        $gatewayAmount = $data['transactionAmount'] ?? $data['amount'] ?? null;
 
         return new PaymentResult(
-            success: $success,
-            state: $success ? PaymentState::PAID : PaymentState::PENDING,
+            success: false,
+            state: $state,
             transactionId: isset($data['transactionId']) ? (string) $data['transactionId'] : null,
             orderId: $request->orderId,
-            amount: $request->amount,
+            amount: $gatewayAmount !== null ? (int) round(((float) $gatewayAmount) * 100) : null,
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['responseDesc']) ? (string) $data['responseDesc'] : null,
             raw: $data,
@@ -154,6 +185,8 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         if (! hash_equals(strtoupper($expected), strtoupper($provided))) {
             throw SignatureVerificationException::mismatch($this->name());
         }
+
+        $this->assertCallbackNotReplayed($provided);
 
         $code = (string) ($payload['status'] ?? $payload['responseCode'] ?? '');
         $success = $code === self::SUCCESS_CODE;

@@ -48,7 +48,21 @@ final class NayaPayDriver extends AbstractGatewayDriver
      */
     public function checkout(PaymentRequest $request): RedirectResponse
     {
-        return $this->hostedRedirect($this->endpoint('checkout'), $this->checkoutFields($request));
+        $fields = $this->checkoutFields($request);
+        $action = $this->endpoint('checkout');
+
+        $claim = $this->claimIdempotency(
+            'checkout',
+            $request->idempotencyKey ?? $request->orderId,
+            $this->redirectTtl() * 60
+        );
+
+        try {
+            return $this->hostedRedirect($action, $fields);
+        } catch (\Throwable $e) {
+            $this->releaseIdempotency($claim);
+            throw $e;
+        }
     }
 
     /**
@@ -107,6 +121,8 @@ final class NayaPayDriver extends AbstractGatewayDriver
         if (! hash_equals(strtoupper($expected), strtoupper($provided))) {
             throw SignatureVerificationException::mismatch($this->name());
         }
+
+        $this->assertCallbackNotReplayed($provided);
 
         $statusValue = (string) ($payload['status'] ?? $payload['transaction_status'] ?? '');
         $state = $this->mapState($statusValue);

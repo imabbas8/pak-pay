@@ -12,7 +12,6 @@ use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Support\AutoSubmitForm;
-use DateTimeImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -65,8 +64,24 @@ final class JazzCashDriver extends AbstractGatewayDriver
      */
     public function checkout(PaymentRequest $request): RedirectResponse
     {
-        // Short-lived server-side stash, so credentials never travel in a URL.
-        return $this->hostedRedirect($this->endpoint('checkout'), $this->hostedFields($request));
+        $fields = $this->hostedFields($request);
+        $action = $this->endpoint('checkout');
+
+        // A double-click / retry on the same order must not open a second
+        // hosted session while the first redirect is still usable.
+        $claim = $this->claimIdempotency(
+            'checkout',
+            $request->idempotencyKey ?? $request->orderId,
+            $this->redirectTtl() * 60
+        );
+
+        try {
+            // Short-lived server-side stash, so credentials never travel in a URL.
+            return $this->hostedRedirect($action, $fields);
+        } catch (\Throwable $e) {
+            $this->releaseIdempotency($claim);
+            throw $e;
+        }
     }
 
     /**
@@ -130,6 +145,10 @@ final class JazzCashDriver extends AbstractGatewayDriver
         $fields['pp_CNIC'] = $customer->cnicLast6;
         $fields['pp_SecureHash'] = $this->secureHash($fields);
 
+        // Claim before the gateway call: a repeat of this charge is refused
+        // instead of debiting the wallet twice.
+        $claim = $this->claimIdempotency('charge', $request->idempotencyKey ?? $request->orderId);
+
         $response = Http::asJson()
             ->acceptJson()
             ->post($this->endpoint('wallet'), $fields);
@@ -139,12 +158,19 @@ final class JazzCashDriver extends AbstractGatewayDriver
         $code = (string) ($data['pp_ResponseCode'] ?? '');
         $success = $code === self::SUCCESS_CODE;
 
+        if (! $success) {
+            // A definitive decline is safe to retry.
+            $this->releaseIdempotency($claim);
+        }
+
         return new PaymentResult(
             success: $success,
             state: $success ? PaymentState::PAID : PaymentState::FAILED,
             transactionId: isset($data['pp_TxnRefNo']) ? (string) $data['pp_TxnRefNo'] : null,
             orderId: $request->orderId,
-            amount: isset($data['pp_Amount']) ? (int) $data['pp_Amount'] : $request->amount,
+            // Only the amount the gateway itself reported; never echo the
+            // requested amount back as if the gateway had confirmed it.
+            amount: isset($data['pp_Amount']) ? (int) $data['pp_Amount'] : null,
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['pp_ResponseMessage']) ? (string) $data['pp_ResponseMessage'] : null,
             raw: $data,
@@ -180,6 +206,8 @@ final class JazzCashDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
+        $this->assertCallbackNotReplayed($provided);
+
         $code = (string) ($payload['pp_ResponseCode'] ?? '');
         $success = $code === self::SUCCESS_CODE;
 
@@ -198,7 +226,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
     /**
      * {@inheritDoc}
      */
-    public function refund(string $txnId, int $amount): RefundResult
+    public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
         $fields = [
             'pp_Version' => self::VERSION,
@@ -211,11 +239,17 @@ final class JazzCashDriver extends AbstractGatewayDriver
         ];
         $fields['pp_SecureHash'] = $this->secureHash($fields);
 
+        $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
+
         $response = Http::asJson()->acceptJson()->post($this->endpoint('refund'), $fields);
         $data = $this->decodeResponse($response);
 
         $code = (string) ($data['pp_ResponseCode'] ?? '');
         $success = $code === self::SUCCESS_CODE;
+
+        if (! $success) {
+            $this->releaseIdempotency($claim);
+        }
 
         return new RefundResult(
             success: $success,
@@ -265,7 +299,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
      */
     private function baseFields(PaymentRequest $request, string $txnType): array
     {
-        $now = new DateTimeImmutable();
+        $now = $this->karachiNow();
         // How long the customer has to complete the payment.
         // VERIFY the allowed window with the JazzCash docs before widening it.
         $expiry = $now->modify('+' . $this->txnExpiryMinutes() . ' minutes');

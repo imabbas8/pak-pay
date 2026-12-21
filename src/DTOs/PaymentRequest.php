@@ -22,6 +22,10 @@ final class PaymentRequest
      * @param Customer|null        $customer    The paying customer.
      * @param string|null          $returnUrl   Override for the gateway's configured return URL.
      * @param array<string, mixed> $meta        Arbitrary merchant metadata echoed back where supported.
+     * @param string|null          $idempotencyKey Unique key for this payment attempt. A repeat
+     *                                          charge/checkout with the same key is refused
+     *                                          instead of moving money twice. Defaults to
+     *                                          the order id when not given.
      */
     public function __construct(
         public int $amount,
@@ -31,6 +35,7 @@ final class PaymentRequest
         public ?Customer $customer = null,
         public ?string $returnUrl = null,
         public array $meta = [],
+        public ?string $idempotencyKey = null,
     ) {
         if ($amount <= 0) {
             throw new InvalidArgumentException('PaymentRequest amount must be a positive integer (in paisa).');
@@ -45,6 +50,10 @@ final class PaymentRequest
         $this->orderId = trim($orderId);
 
         $this->currency = strtoupper(trim($currency));
+
+        $this->idempotencyKey = $idempotencyKey !== null && trim($idempotencyKey) !== ''
+            ? trim($idempotencyKey)
+            : null;
 
         if (preg_match('/^[A-Z]{3}$/', $this->currency) !== 1) {
             throw new InvalidArgumentException(
@@ -68,6 +77,7 @@ final class PaymentRequest
             'customer' => $this->customer?->toArray(),
             'return_url' => $this->returnUrl,
             'meta' => $this->meta,
+            'idempotency_key' => $this->idempotencyKey,
         ];
     }
 
@@ -98,6 +108,7 @@ final class PaymentRequest
                 : null,
             returnUrl: isset($data['return_url']) ? (string) $data['return_url'] : null,
             meta: is_array($data['meta'] ?? null) ? $data['meta'] : [],
+            idempotencyKey: isset($data['idempotency_key']) ? (string) $data['idempotency_key'] : null,
         );
     }
 }

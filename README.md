@@ -1,16 +1,18 @@
 # PakPay
 
-[![Version](https://img.shields.io/badge/version-2.0.0%20stable-brightgreen)](CHANGELOG.md)
+[![Packagist Version](https://img.shields.io/packagist/v/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
+[![Packagist Downloads](https://img.shields.io/packagist/dt/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
 [![CI](https://github.com/imabbas8/pak-pay/actions/workflows/tests.yml/badge.svg)](https://github.com/imabbas8/pak-pay/actions/workflows/tests.yml)
 [![Developer](https://img.shields.io/badge/developer-Abbas%20Aslam-blue)](https://github.com/imabbas8)
 [![Company](https://img.shields.io/badge/Debug%20Flow-debugflow.com-0b5fff)](https://debugflow.com)
 [![PHP](https://img.shields.io/badge/PHP-8.0%20--%208.4-777BB4?logo=php&logoColor=white)](#requirements)
 [![Laravel](https://img.shields.io/badge/Laravel-8%20--%2013-FF2D20?logo=laravel&logoColor=white)](#requirements)
-[![Tests](https://img.shields.io/badge/tests-121%20passed-success)](#testing)
+[![Tests](https://img.shields.io/badge/tests-135%20passed-success)](#testing)
 [![License](https://img.shields.io/badge/license-MIT-green)](#license)
 
-A single, unified Laravel API for accepting payments through Pakistani payment gateways
-(JazzCash, EasyPaisa, Safepay, NayaPay, PayFast, Raast).
+A single, unified Laravel API for accepting payments through Pakistani payment gateways.
+**JazzCash, EasyPaisa, Safepay and NayaPay are implemented; PayFast and Raast are on the roadmap**
+(scaffolded drivers that throw `UnsupportedFlowException`, never a fake result).
 
 Built and maintained by **[Abbas Aslam](https://github.com/imabbas8)** at **[Debug Flow](https://debugflow.com)**.
 
@@ -167,6 +169,8 @@ Optional production settings:
 ```env
 PAKPAY_ROUTE_PREFIX=pakpay              # URL prefix for the hosted-redirect route
 PAKPAY_REDIRECT_TTL=10                  # minutes a stashed hosted-checkout payload stays valid
+PAKPAY_IDEMPOTENCY_TTL=86400            # seconds a charge/refund claim is remembered (0 = off)
+PAKPAY_CALLBACK_REPLAY_TTL=86400        # seconds a delivered callback signature is remembered (0 = off)
 JAZZCASH_HOSTED_SEND_PASSWORD=false     # keep pp_Password out of the browser form (default)
 JAZZCASH_TXN_EXPIRY_MINUTES=60          # how long the customer has to pay
 SAFEPAY_WEBHOOK_DEDUP_TTL=86400         # seconds a webhook signature is remembered (replay defence)
@@ -185,6 +189,8 @@ Copy the block you need into your app's `.env`. Only fill in the gateways you us
 | `PAKPAY_GATEWAY` | `jazzcash` | Default gateway used when you call `PakPay::checkout()` without `gateway()`. |
 | `PAKPAY_ROUTE_PREFIX` | `pakpay` | URL prefix for the hosted-redirect route (`/{prefix}/redirect/{token}`). |
 | `PAKPAY_REDIRECT_TTL` | `10` | Minutes a signed hosted-checkout payload stays in the cache. The token is one-time regardless. |
+| `PAKPAY_IDEMPOTENCY_TTL` | `86400` | Seconds a charge/refund idempotency claim is remembered; a repeat is refused. `0` disables. |
+| `PAKPAY_CALLBACK_REPLAY_TTL` | `86400` | Seconds a delivered callback signature is remembered; a replay is rejected. `0` disables. |
 | **JazzCash** | | |
 | `JAZZCASH_MERCHANT_ID` | — | Merchant ID (`pp_MerchantID`). |
 | `JAZZCASH_PASSWORD` | — | Merchant password (`pp_Password`). |
@@ -327,8 +333,14 @@ class CheckoutController extends Controller
             return redirect('/payment-failed')->withErrors($e->getMessage());
         }
 
-        if ($result->isPaid()) {
-            // Mark your order paid. Store $result->transactionId for refunds/status.
+        // A valid signature is not enough: the callback must pay THIS order,
+        // for exactly this amount, before anything is fulfilled.
+        $order = Order::where('reference', $result->orderId)->firstOrFail();
+        $result->assertMatches($order->reference, $order->amount_in_paisa);
+
+        if ($result->isPaid() && $order->isUnpaid()) {
+            // Mark paid once (idempotent). Store $result->transactionId.
+            $order->markPaid($result->transactionId);
             return redirect('/thank-you');
         }
 
@@ -343,12 +355,17 @@ Routes (`routes/web.php`):
 use App\Http\Controllers\CheckoutController;
 
 Route::get('/pay', [CheckoutController::class, 'pay']);
-Route::match(['get', 'post'], '/payments/jazzcash/return', [CheckoutController::class, 'callback']);
+Route::post('/payments/jazzcash/return', [CheckoutController::class, 'callback']);
 ```
 
-> The return route must match your `JAZZCASH_RETURN_URL` in `.env`. Use `post`
-> for gateways that POST the result back, `get` for those that redirect with a
-> query string — `match(['get','post'], ...)` covers both.
+> The return route must match your `JAZZCASH_RETURN_URL` in `.env`.
+>
+> ⚠️ **CSRF:** the gateway POSTs back without your CSRF token, so a plain
+> `web` route answers `419 Page Expired`. Exempt the return route from CSRF
+> verification — Laravel 11+: `->validateCsrfTokens(except: ['payments/*/return'])`
+> in `bootstrap/app.php`; Laravel 10 and below: add `'payments/*/return'` to
+> the `$except` array in `app/Http/Middleware/VerifyCsrfToken.php`. This is
+> safe because `verifyCallback()` verifies the gateway signature instead.
 
 ### Hosted checkout (redirect)
 
@@ -409,6 +426,26 @@ $status = PakPay::gateway('jazzcash')->status('T20260101120000ABCDEF');
 $refund = PakPay::gateway('jazzcash')->refund('T20260101120000ABCDEF', 50_00);
 ```
 
+### Duplicate protection (idempotency)
+
+A double-click, a retried job or a refreshed page must never charge or
+refund twice. Every charge, refund and hosted checkout claims an
+idempotency key — `PaymentRequest(idempotencyKey: 'attempt-1')`, or the
+order id when no key is given — and a repeat inside the window throws
+`DuplicatePaymentException` before reaching the gateway. A definitive
+decline releases the claim, so a failed payment can be retried.
+
+For a second partial refund of the same amount, give it its own key:
+`PakPay::gateway('jazzcash')->refund($txnId, 50_00, 'refund-2')`.
+Guard the total with
+`PakPay::assertPartialRefundAllowed($paidAmount, $alreadyRefunded, $amount)`
+so partial refunds never exceed what was captured.
+
+The cache claim is a guard, not a guarantee (a flushed cache forgets it):
+keep a unique constraint on the order in your own database as the durable
+protection, and reconcile an unknown outcome with `status()` instead of
+retrying blindly.
+
 ### Payment states
 
 Every gateway's own status codes are normalised into one vocabulary exposed on
@@ -444,7 +481,7 @@ PaymentState::isFinal($result->state);          // PAID | FAILED | CANCELLED | R
 
 ```php
 PakPay::gateway('easypaisa')->checkout($request);   // hosted redirect
-PakPay::gateway('easypaisa')->charge($request);     // Mobile Account (OTP)
+PakPay::gateway('easypaisa')->charge($request);     // Mobile Account (OTP) — returns PROCESSING, not paid
 PakPay::gateway('easypaisa')->verifyCallback($req); // signed return
 ```
 
@@ -569,7 +606,7 @@ Customer::fromArray(['mobile' => '03019680302', 'cnic_last6' => '123456']);
 
 | Variable | Type | Where/how to use |
 |----------|------|------------------|
-| `success` | `bool` | Did the gateway accept the payment? |
+| `success` | `bool` | `true` **only** when funds were captured (state `paid`). An issued OTP is `processing` with `success=false`. |
 | `state` | `string` | Normalised state — a `PaymentState::*` constant (e.g. `'paid'`). |
 | `transactionId` | `?string` | Gateway transaction id (store this for `status()` / `refund()`). |
 | `orderId` | `?string` | Your order id, echoed back. |
@@ -687,6 +724,15 @@ gateway-tokenized flows are supported.
   (EasyPaisa, NayaPay), not values alone, so field boundaries are unambiguous:
   values-only concatenation lets `{a:"x", b:"y&z"}` and `{a:"x&y", b:"z"}` hash
   identically.
+- Every signed callback is **single-use**: JazzCash, EasyPaisa and NayaPay
+  returns are recorded by signature (like Safepay webhooks) and a replayed
+  delivery is rejected (`PAKPAY_CALLBACK_REPLAY_TTL`, default 24h).
+- Charge, refund and hosted checkout are **idempotent**: a repeat with the
+  same idempotency key (or order id) is refused with
+  `DuplicatePaymentException` before it can move money twice
+  (`PAKPAY_IDEMPOTENCY_TTL`). A definitive gateway decline releases the
+  claim so the customer can retry. The cache guard is best-effort — the
+  durable protection is a unique constraint on the order in your database.
 - Safepay webhooks are replay-protected two ways: each valid signature is
   **single-use** (recorded with an atomic `Cache::add` and rejected on
   re-delivery, even when no timestamp header is sent), and a timestamp, when the
@@ -762,7 +808,7 @@ composer install        # installs dev deps (Pest, Testbench)
 composer test           # or: vendor/bin/pest
 ```
 
-Expected result: **121 passing tests (232 assertions)** — all green. ✅
+Expected result: **135 passing tests (269 assertions)** — all green. ✅
 
 > **Note on the dev toolchain.** The package *runtime* supports PHP `^8.0`, but
 > the *test* dependencies do not all go that low: Pest 3 / Testbench 11 need PHP
@@ -836,8 +882,9 @@ Testbench → Laravel map: `6.*`→8, `7.*`→9, `8.*`→10, `9.*`→11, `10.*`�
 CI (`.github/workflows/ci.yml`) runs the full PHP 8.0–8.4 × Laravel 8–13 matrix
 automatically on every push/PR.
 
-**Verified locally** — every supported Laravel line was installed and the full
-suite re-run against it:
+**Verified locally** — the v2.0.0 suite (121 tests) was run against every
+supported Laravel line; v2.1.0 adds 14 money-safety tests (135 total, verified
+on PHP 8.3 / Laravel 12; CI re-runs the full matrix on push):
 
 | Laravel | Testbench | PHP | Pest | Result |
 |:-------:|:---------:|:---:|:----:|:------:|
@@ -859,7 +906,7 @@ plugin for the Laravel 13 jobs and the full suite passes:
 composer remove --dev pestphp/pest-plugin-laravel --no-update
 composer require "laravel/framework:13.*" "orchestra/testbench:11.*" --dev --no-update
 composer update --prefer-stable --with-all-dependencies
-vendor/bin/pest        # → 121 passed
+vendor/bin/pest        # → full suite passed
 ```
 
 PHP **8.0** and **8.1** aren't installed on the dev machine above, but the
@@ -879,7 +926,7 @@ PHP 8 release:
 Everything else the package relies on — constructor property promotion, named
 arguments, `match`, the nullsafe `?->` operator — is already valid PHP 8.0.
 Verified by linting every `src/` file (`php -l`) and running the full Pest suite
-(**121 passed**).
+(**135 passed** on PHP 8.3 / Laravel 12).
 
 ### 6. How the fakes work (writing your own test)
 
