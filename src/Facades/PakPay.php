@@ -19,7 +19,9 @@ use Illuminate\Support\Facades\Facade;
  * @method static RedirectResponse checkout(PaymentRequest $request)
  * @method static PaymentResult charge(PaymentRequest $request)
  * @method static PaymentResult verifyCallback(Request $request)
- * @method static RefundResult refund(string $txnId, int $amount)
+ * @method static RefundResult refund(string $txnId, int $amount, string|null $idempotencyKey = null)
+ * @method static int remainingRefundable(int $paidAmount, int $alreadyRefunded)
+ * @method static void assertPartialRefundAllowed(int $paidAmount, int $alreadyRefunded, int $refundAmount)
  * @method static PaymentStatus status(string $txnId)
  *
  * @see PakPayManager

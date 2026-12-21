@@ -10,12 +10,16 @@ use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\DTOs\PaymentStatus;
 use PakPay\PakPay\DTOs\RefundResult;
 use PakPay\PakPay\Enums\PaymentState;
+use PakPay\PakPay\Exceptions\DuplicatePaymentException;
 use PakPay\PakPay\Exceptions\GatewayException;
+use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
 use Illuminate\Http\Client\Response as HttpResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Support\Str;
 
 /**
@@ -91,6 +95,91 @@ abstract class AbstractGatewayDriver implements GatewayDriver
     public function status(string $txnId): PaymentStatus
     {
         throw UnsupportedFlowException::make($this->name(), 'status');
+    }
+
+    /**
+     * Claim an idempotency key for a money-moving action.
+     *
+     * The first call wins an atomic Cache::add; a repeat with the same key
+     * (the PaymentRequest idempotency key, or the order id when none was
+     * given) is refused before it can reach the gateway and move money a
+     * second time. Returns the cache key so the caller can release the
+     * claim when the gateway definitively failed the attempt (a decline is
+     * safe to retry; an unknown outcome is not, so exceptions keep it).
+     *
+     * This is a best-effort guard, not a guarantee: a flushed cache or a
+     * second server with its own cache cannot see the claim. The durable
+     * protection is a unique constraint on the order in your own database.
+     * Set pakpay.idempotency_ttl to 0 to disable the guard entirely.
+     *
+     * @throws DuplicatePaymentException On a repeat claim.
+     */
+    protected function claimIdempotency(string $action, string $key, ?int $ttlSeconds = null): string
+    {
+        $configured = (int) config('pakpay.idempotency_ttl', 86400);
+
+        if ($configured <= 0) {
+            return '';
+        }
+
+        $ttl = $ttlSeconds ?? $configured;
+
+        $cacheKey = 'pakpay:idempotency:' . $this->name() . ':' . $action . ':' . hash('sha256', $key);
+
+        if (! Cache::add($cacheKey, true, now()->addSeconds($ttl))) {
+            throw DuplicatePaymentException::make($this->name(), $action);
+        }
+
+        return $cacheKey;
+    }
+
+    /**
+     * Release an idempotency claim after a definitive gateway failure, so
+     * the customer can safely try again.
+     */
+    protected function releaseIdempotency(string $cacheKey): void
+    {
+        if ($cacheKey !== '') {
+            Cache::forget($cacheKey);
+        }
+    }
+
+    /**
+     * Reject a signed callback that was already delivered once.
+     *
+     * A valid signature is unique per payload, so recording it makes every
+     * callback single-use: a captured-and-resent return is rejected even
+     * though its signature is genuine. The trade-off is the same as the
+     * Safepay webhook guard — a genuine gateway retry of a delivery your
+     * app failed to process is also rejected while the signature is
+     * remembered, so handle callbacks idempotently and reconcile with
+     * status(). Set pakpay.callback_replay_ttl to 0 to disable.
+     *
+     * @throws SignatureVerificationException On a replayed callback.
+     */
+    protected function assertCallbackNotReplayed(string $signature): void
+    {
+        $ttl = (int) config('pakpay.callback_replay_ttl', 86400);
+
+        if ($ttl <= 0) {
+            return;
+        }
+
+        $key = 'pakpay:callback:' . $this->name() . ':' . hash('sha256', $signature);
+
+        if (! Cache::add($key, true, now()->addSeconds($ttl))) {
+            throw SignatureVerificationException::replayDetected($this->name());
+        }
+    }
+
+    /**
+     * The current time in Pakistan, whatever timezone the server runs in.
+     * Gateway transaction timestamps and expiries are Pakistan wall-clock
+     * values; a UTC server must not send a time five hours behind.
+     */
+    protected function karachiNow(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('now', new DateTimeZone('Asia/Karachi'));
     }
 
     /**

@@ -160,10 +160,49 @@ class PakPayManager extends Manager
 
     /**
      * Proxy: refund on the default gateway.
+     *
+     * Pass an idempotency key for a partial refund you may legitimately
+     * repeat at the same amount; without one, the transaction id + amount
+     * pair is the key and an identical repeat is refused.
      */
-    public function refund(string $txnId, int $amount): RefundResult
+    public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
-        return $this->gateway()->refund($txnId, $amount);
+        return $this->gateway()->refund($txnId, $amount, $idempotencyKey);
+    }
+
+    /**
+     * How much of a captured payment can still be refunded, in paisa.
+     */
+    public function remainingRefundable(int $paidAmount, int $alreadyRefunded): int
+    {
+        return max(0, $paidAmount - $alreadyRefunded);
+    }
+
+    /**
+     * Guard a partial refund against refunding more than was captured.
+     *
+     * The package cannot know your order's refund history, so pass the
+     * captured amount and the total already refunded from your own records.
+     *
+     * @throws GatewayException When the refund would exceed the captured amount.
+     */
+    public function assertPartialRefundAllowed(int $paidAmount, int $alreadyRefunded, int $refundAmount): void
+    {
+        if ($refundAmount <= 0) {
+            throw GatewayException::fromResponse('pakpay', 'Refund amount must be a positive amount in paisa.');
+        }
+
+        if ($alreadyRefunded < 0 || $paidAmount < 0) {
+            throw GatewayException::fromResponse('pakpay', 'Paid and already-refunded amounts must not be negative.');
+        }
+
+        if ($alreadyRefunded + $refundAmount > $paidAmount) {
+            throw GatewayException::fromResponse(
+                'pakpay',
+                "Refund of {$refundAmount} paisa would exceed the captured amount: "
+                . "{$alreadyRefunded} of {$paidAmount} paisa already refunded."
+            );
+        }
     }
 
     /**
