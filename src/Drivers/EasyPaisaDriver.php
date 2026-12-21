@@ -40,6 +40,11 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         return 'easypaisa';
     }
 
+    public function capabilities(): array
+    {
+        return ['checkout', 'charge', 'verifyCallback', 'status'];
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -47,6 +52,11 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
      * package render route, which POSTs a self-submitting form to EasyPaisa.
      */
     public function checkout(PaymentRequest $request): RedirectResponse
+    {
+        return $this->beginCheckout($request)->redirect;
+    }
+
+    public function beginCheckout(PaymentRequest $request): \PakPay\PakPay\DTOs\CheckoutSession
     {
         $this->assertValidRequest($request);
 
@@ -60,11 +70,18 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         );
 
         try {
-            return $this->hostedRedirect($action, $fields);
+            $redirect = $this->hostedRedirect($action, $fields);
         } catch (\Throwable $e) {
             $this->releaseIdempotency($claim);
             throw $e;
         }
+
+        return new \PakPay\PakPay\DTOs\CheckoutSession(
+            redirect: $redirect,
+            transactionId: $fields['orderRefNum'] ?? $request->orderId,
+            gateway: $this->name(),
+            orderId: $request->orderId,
+        );
     }
 
     /**
@@ -81,7 +98,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
             'paymentMethod' => 'InitialRequest',
             'postBackURL' => $request->returnUrl ?? $this->requireConfig('return_url'),
             'storeId' => $this->requireConfig('store_id'),
-            'expiryDate' => $this->karachiNow()->modify('+1 day')->format('Ymd His'),
+            'expiryDate' => $this->karachiNow()->modify('+' . ($request->expiryMinutes ?? 1440) . ' minutes')->format('Ymd His'),
         ], static fn ($value): bool => $value !== null && $value !== '');
 
         $fields = $params;
@@ -147,11 +164,12 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         $gatewayAmount = $data['transactionAmount'] ?? $data['amount'] ?? null;
 
         return new PaymentResult(
+            gateway: $this->name(),
             success: false,
             state: $state,
             transactionId: isset($data['transactionId']) ? (string) $data['transactionId'] : null,
             orderId: $request->orderId,
-            amount: $gatewayAmount !== null ? (int) round(((float) $gatewayAmount) * 100) : null,
+            amount: $gatewayAmount !== null ? \PakPay\PakPay\Support\Money::decimalToPaisa((string) $gatewayAmount) : null,
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['responseDesc']) ? (string) $data['responseDesc'] : null,
             raw: $data,
@@ -196,11 +214,12 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         $success = $code === self::SUCCESS_CODE;
 
         return new PaymentResult(
+            gateway: $this->name(),
             success: $success,
             state: $success ? PaymentState::PAID : PaymentState::FAILED,
             transactionId: isset($payload['transactionId']) ? (string) $payload['transactionId'] : null,
             orderId: isset($payload['orderRefNum']) ? (string) $payload['orderRefNum'] : null,
-            amount: isset($payload['amount']) ? (int) round(((float) $payload['amount']) * 100) : null,
+            amount: isset($payload['amount']) ? \PakPay\PakPay\Support\Money::decimalToPaisa((string) $payload['amount']) : null,
             gatewayCode: $code !== '' ? $code : null,
             message: isset($payload['desc']) ? (string) $payload['desc'] : null,
             raw: $payload,
@@ -228,9 +247,10 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         $code = (string) ($data['responseCode'] ?? '');
 
         return new PaymentStatus(
+            gateway: $this->name(),
             state: $code === self::SUCCESS_CODE ? PaymentState::PAID : PaymentState::UNKNOWN,
             transactionId: $txnId,
-            amount: isset($data['transactionAmount']) ? (int) round(((float) $data['transactionAmount']) * 100) : null,
+            amount: isset($data['transactionAmount']) ? \PakPay\PakPay\Support\Money::decimalToPaisa((string) $data['transactionAmount']) : null,
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['responseDesc']) ? (string) $data['responseDesc'] : null,
             raw: $data,

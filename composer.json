@@ -1,6 +1,5 @@
 {
     "name": "pak-pay/pak-pay",
-    "version": "2.2.0",
     "description": "A single unified Laravel API for accepting payments through Pakistani payment gateways (JazzCash, EasyPaisa, Safepay, NayaPay implemented; PayFast and Raast on the roadmap).",
     "keywords": [
         "laravel",
@@ -35,11 +34,15 @@
         "source": "https://github.com/imabbas8/pak-pay"
     },
     "require": {
-        "php": "^8.0",
+        "ext-json": "*",
+        "ext-openssl": "*",
         "guzzlehttp/guzzle": "^7.2",
+        "illuminate/console": "^8.0 || ^9.0 || ^10.0 || ^11.0 || ^12.0 || ^13.0",
         "illuminate/contracts": "^8.0 || ^9.0 || ^10.0 || ^11.0 || ^12.0 || ^13.0",
         "illuminate/http": "^8.0 || ^9.0 || ^10.0 || ^11.0 || ^12.0 || ^13.0",
-        "illuminate/support": "^8.0 || ^9.0 || ^10.0 || ^11.0 || ^12.0 || ^13.0"
+        "illuminate/routing": "^8.0 || ^9.0 || ^10.0 || ^11.0 || ^12.0 || ^13.0",
+        "illuminate/support": "^8.0 || ^9.0 || ^10.0 || ^11.0 || ^12.0 || ^13.0",
+        "php": "^8.0"
     },
     "require-dev": {
         "orchestra/testbench": "^6.0 || ^7.0 || ^8.0 || ^9.0 || ^10.0 || ^11.0",

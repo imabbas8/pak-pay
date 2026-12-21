@@ -4,6 +4,49 @@ All notable changes to `pak-pay/pak-pay` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-21
+
+Batch 3 (API + developer experience), Batch 4 (tests/quality), documented
+Safepay corrections and the PayFast driver together.
+
+### Added
+- `beginCheckout()` returns a `CheckoutSession` with the redirect plus the
+  transaction id/tracker for storing against the order and `status()` checks.
+- `supports('refund')` capability checks per gateway; `smartButtonData()` and
+  `checkoutForm()` are reachable through the facade.
+- Results carry `gateway` and `createdAt`. DTOs are truly immutable and
+  `JsonSerializable`. Validation errors are `ValidationException` in the
+  `PakPayException` family; gateway errors expose `gateway()`, `errorCode()`
+  and `httpStatus()`.
+- Float-free money: `Money` helper and `PaymentRequest::fromRupees()`.
+  Per-request `cancelUrl` (Safepay) and `expiryMinutes` (EasyPaisa).
+- `php artisan pakpay:doctor`, `PakPay::fake()` for app tests,
+  `PakPay::callbackRoute()` with CSRF exemption, `PaymentPaid` /
+  `PaymentFailed` / `PaymentRefunded` events, opt-in redacted logging with
+  correlation ids, and a `Redactor` helper for raw payloads.
+- Redirect route hardening: rate limit, enable/disable and rename options,
+  prefetch/link-scanner requests no longer burn the one-time token.
+- Quality: callback fuzz, duplicate-charge, UTC-server timezone and redirect
+  token tests; Pint/PHPStan/coverage/audit CI workflow; Dependabot; issue
+  templates. `composer.json` drops the version field (tags drive releases)
+  and declares `ext-openssl`, `ext-json` and the Illuminate components used.
+
+- Safepay corrected to its public docs: order session
+  `POST /order/payments/v3/` with merchant-secret header and paisa amounts,
+  tracker token, passport `tbt` checkout URL, reporter status endpoint with
+  `TRACKER_ENDED`, and HMAC-SHA512 webhooks.
+- PayFast driver implemented from its developer docs: hosted checkout with
+  access token + signed form, IPN signature verification, status, refund
+  and void. Secured key never leaves the server.
+- Multi-merchant profiles, per-gateway mode override, JazzCash `ppmpf_`
+  meta fields, Safepay metadata, payment links, void and reconciliation
+  summary.
+
+### Notes
+- JazzCash/EasyPaisa/NayaPay sandbox verification still needs each
+  gateway's sandbox account and onboarding docs; Raast and other new
+  gateways are not faked without documentation.
+
 ## [2.2.0] - 2026-12-21
 
 Validation and network hardening: bad input fails clearly before any gateway

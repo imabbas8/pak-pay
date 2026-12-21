@@ -17,6 +17,12 @@ use Illuminate\Support\Facades\Facade;
 /**
  * @method static GatewayDriver gateway(string|null $name = null)
  * @method static RedirectResponse checkout(PaymentRequest $request)
+ * @method static \PakPay\PakPay\DTOs\CheckoutSession beginCheckout(PaymentRequest $request)
+ * @method static bool supports(string $capability)
+ * @method static array smartButtonData(PaymentRequest $request)
+ * @method static string checkoutForm(PaymentRequest $request)
+ * @method static \PakPay\PakPay\Testing\FakeGatewayDriver fake()
+ * @method static \Illuminate\Routing\Route callbackRoute(string $gateway, callable $handler, string|null $uri = null)
  * @method static PaymentResult charge(PaymentRequest $request)
  * @method static PaymentResult verifyCallback(Request $request)
  * @method static RefundResult refund(string $txnId, int $amount, string|null $idempotencyKey = null)

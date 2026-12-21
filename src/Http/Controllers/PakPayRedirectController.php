@@ -22,8 +22,15 @@ final class PakPayRedirectController
      *
      * @param string $token The one-time cache token created during checkout().
      */
-    public function __invoke(string $token): Response
+    public function __invoke(string $token, \Illuminate\Http\Request $request): Response
     {
+        // Link scanners and browser prefetch must not burn the one-time token
+        // before the customer actually arrives.
+        $purpose = strtolower((string) ($request->header('Sec-Purpose') ?? $request->header('Purpose') ?? ''));
+        if (str_contains($purpose, 'prefetch') || str_contains($purpose, 'preview')) {
+            return new Response('', 204);
+        }
+
         $stash = Cache::pull("pakpay:redirect:{$token}");
 
         if (! is_array($stash) || ! isset($stash['action'], $stash['fields']) || ! is_array($stash['fields'])) {

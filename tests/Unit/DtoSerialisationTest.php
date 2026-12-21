@@ -37,7 +37,7 @@ it('serialises a payment result for the payment log', function (): void {
         raw: ['pp_ResponseCode' => '000'],
     );
 
-    expect($result->toArray())->toBe([
+    expect($result->toArray())->toMatchArray([
         'success' => true,
         'state' => 'paid',
         'transaction_id' => 'T123',

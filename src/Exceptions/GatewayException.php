@@ -18,7 +18,11 @@ class GatewayException extends PakPayException
      */
     public static function missingConfig(string $gateway, string $key): self
     {
-        return new self("Missing required configuration [{$key}] for gateway [{$gateway}]. Set it in config/pakpay.php or the matching .env value.");
+        return new self(
+            "Missing required configuration [{$key}] for gateway [{$gateway}]. Set it in config/pakpay.php or the matching .env value.",
+            gatewayName: $gateway,
+            errorCode: 'missing_config',
+        );
     }
 
     /**
@@ -32,6 +36,11 @@ class GatewayException extends PakPayException
     {
         $suffix = $code !== null ? " (code: {$code})" : '';
 
-        return new self("[{$gateway}] {$message}{$suffix}");
+        return new self(
+            "[{$gateway}] {$message}{$suffix}",
+            gatewayName: $gateway,
+            errorCode: $code,
+            httpStatus: $code !== null && ctype_digit($code) ? (int) $code : null,
+        );
     }
 }

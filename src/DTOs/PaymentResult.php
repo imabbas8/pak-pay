@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\DTOs;
 
+use DateTimeImmutable;
+use JsonSerializable;
+
 use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\PaymentMismatchException;
 
 /**
  * Immutable result of a charge() or verifyCallback() operation.
  */
-final class PaymentResult
+final class PaymentResult implements JsonSerializable
 {
+    use ImmutableDto;
+
     /**
      * @param bool                 $success      True ONLY when funds were captured (state PAID).
      *                                           An accepted-but-unfinished payment (e.g. an OTP
@@ -26,15 +31,18 @@ final class PaymentResult
      * @param array<string, mixed> $raw          The full raw gateway payload for auditing.
      */
     public function __construct(
-        public bool $success,
-        public string $state,
-        public ?string $transactionId = null,
-        public ?string $orderId = null,
-        public ?int $amount = null,
-        public ?string $gatewayCode = null,
-        public ?string $message = null,
-        public array $raw = [],
+        private bool $success,
+        private string $state,
+        private ?string $transactionId = null,
+        private ?string $orderId = null,
+        private ?int $amount = null,
+        private ?string $gatewayCode = null,
+        private ?string $message = null,
+        private array $raw = [],
+        private ?string $gateway = null,
+        private ?DateTimeImmutable $createdAt = null,
     ) {
+        $this->createdAt = $createdAt ?? new DateTimeImmutable();
     }
 
     /**
@@ -91,6 +99,8 @@ final class PaymentResult
             'gateway_code' => $this->gatewayCode,
             'message' => $this->message,
             'raw' => $this->raw,
+            'gateway' => $this->gateway,
+            'created_at' => $this->createdAt?->format(DATE_ATOM),
         ];
     }
 }

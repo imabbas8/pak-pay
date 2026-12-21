@@ -28,14 +28,16 @@ use Illuminate\Support\Facades\Cache;
  *  3. Redirect the customer to the hosted checkout (or hand the tracker to the
  *     drop-in Smart Payment Button via {@see smartButtonData()}).
  *
- * Security: webhooks are verified with an HMAC-SHA256 signature over the raw
+ * Security: webhooks are verified with an HMAC-SHA512 signature over the raw
  * request body, compared in constant time (hash_equals).
  *
- * @see https://api.getsafepay.com  // VERIFY Order API paths + webhook header against official docs.
+ * @see https://apidocs.getsafepay.com Order /order/payments/v3/, passport
+ *      /client/passport/v1/token, reporter /reporter/api/v1/payments/{tracker},
+ *      webhook HMAC-SHA512 in X-SFPY-SIGNATURE.
  */
 final class SafepayDriver extends AbstractGatewayDriver
 {
-    /** Webhook signature header. // VERIFY exact header name with Safepay. */
+    /** Webhook signature header (documented). */
     private const SIGNATURE_HEADER = 'X-SFPY-Signature';
 
     /** Optional webhook timestamp header used for replay protection. // VERIFY. */
@@ -55,12 +57,22 @@ final class SafepayDriver extends AbstractGatewayDriver
         return 'safepay';
     }
 
+    public function capabilities(): array
+    {
+        return ['checkout', 'smartButton', 'verifyCallback', 'refund', 'status'];
+    }
+
     /**
      * {@inheritDoc}
      *
      * Initialises an order and redirects to the hosted Safepay checkout.
      */
     public function checkout(PaymentRequest $request): RedirectResponse
+    {
+        return $this->beginCheckout($request)->redirect;
+    }
+
+    public function beginCheckout(PaymentRequest $request): \PakPay\PakPay\DTOs\CheckoutSession
     {
         $this->assertValidRequest($request);
 
@@ -78,16 +90,21 @@ final class SafepayDriver extends AbstractGatewayDriver
         }
 
         $params = http_build_query(array_filter([
-            'beacon' => $tracker,
-            'env' => $this->endpoint('environment'),
-            'source' => 'mobile',
+            'tracker' => $tracker,
+            'tbt' => $this->passportToken(),
+            'environment' => $this->endpoint('environment'),
+            'source' => 'hosted',
             'redirect_url' => $request->returnUrl ?? $this->config('return_url'),
-            'cancel_url' => $this->config('cancel_url'),
+            'cancel_url' => $request->cancelUrl ?? $this->config('cancel_url'),
             'order_id' => $request->orderId,
         ], static fn ($v): bool => $v !== null && $v !== ''));
 
-        // VERIFY the exact hosted-checkout URL + query parameters with Safepay.
-        return new RedirectResponse($this->endpoint('checkout') . '?' . $params);
+        return new \PakPay\PakPay\DTOs\CheckoutSession(
+            redirect: new RedirectResponse($this->endpoint('checkout') . '?' . $params),
+            transactionId: $tracker,
+            gateway: $this->name(),
+            orderId: $request->orderId,
+        );
     }
 
     /**
@@ -163,9 +180,16 @@ final class SafepayDriver extends AbstractGatewayDriver
             ?? Arr::get($payload, 'type')
             ?? '');
 
+        if (Arr::get($payload, 'data.success') === true || $statusValue === 'payment.succeeded') {
+            $statusValue = 'TRACKER_ENDED';
+        } elseif (Arr::get($payload, 'data.success') === false || $statusValue === 'payment.failed') {
+            $statusValue = 'TRACKER_FAILED';
+        }
+
         $state = $this->mapState($statusValue);
 
         return new PaymentResult(
+            gateway: $this->name(),
             success: PaymentState::isSuccessful($state),
             state: $state,
             transactionId: (string) (Arr::get($payload, 'data.tracker') ?? Arr::get($payload, 'data.token') ?? '') ?: null,
@@ -186,13 +210,14 @@ final class SafepayDriver extends AbstractGatewayDriver
 
         $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
 
-        $response = $this->withPassport(fn (string $token): HttpResponse => $this->http()->withToken($token)
+        $response = $this->gatewayCall(fn () => $this->http()
+            ->withHeaders(['X-SFPY-MERCHANT-SECRET' => $this->requireConfig('secret_key')])
             ->acceptJson()
             ->asJson()
             ->post($this->apiUrl($this->path('refund')), [
                 'tracker' => $txnId,
                 'amount' => $amount,
-            ]));
+            ]), 'refund');
 
         if (! $response->successful()) {
             // The gateway refused the request itself, so no refund was
@@ -215,6 +240,7 @@ final class SafepayDriver extends AbstractGatewayDriver
         }
 
         return new RefundResult(
+            gateway: $this->name(),
             success: $success,
             transactionId: $txnId,
             refundId: Arr::get($data, 'data.refund_id') !== null ? (string) Arr::get($data, 'data.refund_id') : null,
@@ -232,21 +258,26 @@ final class SafepayDriver extends AbstractGatewayDriver
     {
         $this->assertTransactionId($txnId);
 
-        $response = $this->withPassport(fn (string $token): HttpResponse => $this->http()->withToken($token)
+        $response = $this->gatewayCall(fn () => $this->http()
+            ->withHeaders(['X-SFPY-MERCHANT-SECRET' => $this->requireConfig('secret_key')])
             ->acceptJson()
-            ->get($this->apiUrl($this->path('status') . $txnId)), retryable: true);
+            ->get($this->apiUrl($this->path('status') . $txnId)), 'status inquiry', retryable: true);
 
         if (! $response->successful()) {
             throw GatewayException::fromResponse($this->name(), 'Status inquiry failed.', (string) $response->status());
         }
 
         $data = (array) $response->json();
-        $statusValue = (string) (Arr::get($data, 'data.state') ?? Arr::get($data, 'data.status') ?? '');
+        $statusValue = (string) (Arr::get($data, 'data.tracker.state')
+            ?? Arr::get($data, 'data.state') ?? Arr::get($data, 'data.status') ?? '');
 
         return new PaymentStatus(
+            gateway: $this->name(),
             state: $this->mapState($statusValue),
             transactionId: $txnId,
-            amount: Arr::get($data, 'data.amount') !== null ? (int) Arr::get($data, 'data.amount') : null,
+            amount: Arr::get($data, 'data.tracker.purchase_totals.quote_amount.amount') !== null
+                ? (int) Arr::get($data, 'data.tracker.purchase_totals.quote_amount.amount')
+                : (Arr::get($data, 'data.amount') !== null ? (int) Arr::get($data, 'data.amount') : null),
             gatewayCode: $statusValue !== '' ? $statusValue : null,
             message: Arr::get($data, 'data.message') !== null ? (string) Arr::get($data, 'data.message') : null,
             raw: $data,
@@ -258,7 +289,7 @@ final class SafepayDriver extends AbstractGatewayDriver
      */
     public function computeWebhookSignature(string $rawBody): string
     {
-        return hash_hmac('sha256', $rawBody, $this->requireConfig('webhook_secret'));
+        return hash_hmac('sha512', $rawBody, $this->requireConfig('webhook_secret'));
     }
 
     /**
@@ -268,22 +299,30 @@ final class SafepayDriver extends AbstractGatewayDriver
      */
     private function initOrder(PaymentRequest $request): string
     {
-        $response = $this->withPassport(fn (string $token): HttpResponse => $this->http()->withToken($token)
+        // Documented flow: POST /order/payments/v3/ with the merchant secret
+        // header; amount is in the lowest denomination (paisa).
+        $response = $this->gatewayCall(fn () => $this->http()
+            ->withHeaders(['X-SFPY-MERCHANT-SECRET' => $this->requireConfig('secret_key')])
             ->acceptJson()
             ->asJson()
             ->post($this->apiUrl($this->path('order')), [
-                // VERIFY the exact Order API request body with Safepay docs.
-                'amount' => $request->amount,
+                'merchant_api_key' => $this->requireConfig('client_key'),
+                'intent' => $this->config('intent', 'CYBERSOURCE'),
+                'mode' => 'payment',
+                'entry_mode' => 'raw',
                 'currency' => $request->currency,
-                'order_id' => $request->orderId,
-            ]));
+                'amount' => $request->amount,
+                'metadata' => array_merge($request->meta, ['order_id' => $request->orderId]),
+            ]), 'Safepay order session');
 
         if (! $response->successful()) {
             throw GatewayException::fromResponse($this->name(), 'Order initialisation failed.', (string) $response->status());
         }
 
         $data = (array) $response->json();
-        $tracker = Arr::get($data, 'data.tracker') ?? Arr::get($data, 'data.token');
+        $tracker = Arr::get($data, 'data.tracker.token')
+            ?? Arr::get($data, 'data.tracker')
+            ?? Arr::get($data, 'data.token');
 
         if (! is_string($tracker) || $tracker === '') {
             throw GatewayException::fromResponse($this->name(), 'Order init response did not contain a tracker.');
@@ -353,7 +392,6 @@ final class SafepayDriver extends AbstractGatewayDriver
 
     private function fetchPassportToken(string $key): string
     {
-        // VERIFY the auth scheme/body for the passport endpoint with Safepay.
         $response = $this->gatewayCall(fn () => $this->http()->withHeaders(['X-SFPY-Merchant-Secret' => $this->requireConfig('secret_key')])
             ->acceptJson()
             ->asJson()
@@ -363,7 +401,8 @@ final class SafepayDriver extends AbstractGatewayDriver
             throw GatewayException::fromResponse($this->name(), 'Failed to obtain passport token.', (string) $response->status());
         }
 
-        $token = Arr::get((array) $response->json(), 'data.token') ?? Arr::get((array) $response->json(), 'token');
+        $json = (array) $response->json();
+        $token = is_string($json['data'] ?? null) ? $json['data'] : (Arr::get($json, 'data.token') ?? Arr::get($json, 'token'));
 
         if (! is_string($token) || $token === '') {
             throw GatewayException::fromResponse($this->name(), 'Passport response did not contain a token.');
@@ -468,6 +507,12 @@ final class SafepayDriver extends AbstractGatewayDriver
         if (str_starts_with($value, 'tracker_')) {
             $value = substr($value, strlen('tracker_'));
         }
+
+        $value = match ($value) {
+            'ended', 'completed' => 'paid',
+            'started', 'created' => 'pending',
+            default => $value,
+        };
 
         return $this->mapCommonState($value);
     }

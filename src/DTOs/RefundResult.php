@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\DTOs;
 
+use DateTimeImmutable;
+use JsonSerializable;
+
 /**
  * Immutable result of a refund() operation.
  */
-final class RefundResult
+final class RefundResult implements JsonSerializable
 {
+    use ImmutableDto;
+
     /**
      * @param bool                 $success      Whether the refund was accepted.
      * @param string               $transactionId The original transaction id that was refunded.
@@ -19,14 +24,17 @@ final class RefundResult
      * @param array<string, mixed> $raw          The full raw gateway payload for auditing.
      */
     public function __construct(
-        public bool $success,
-        public string $transactionId,
-        public ?string $refundId = null,
-        public ?int $amount = null,
-        public ?string $gatewayCode = null,
-        public ?string $message = null,
-        public array $raw = [],
+        private bool $success,
+        private string $transactionId,
+        private ?string $refundId = null,
+        private ?int $amount = null,
+        private ?string $gatewayCode = null,
+        private ?string $message = null,
+        private array $raw = [],
+        private ?string $gateway = null,
+        private ?DateTimeImmutable $createdAt = null,
     ) {
+        $this->createdAt = $createdAt ?? new DateTimeImmutable();
     }
 
     /**
@@ -44,6 +52,8 @@ final class RefundResult
             'gateway_code' => $this->gatewayCode,
             'message' => $this->message,
             'raw' => $this->raw,
+            'gateway' => $this->gateway,
+            'created_at' => $this->createdAt?->format(DATE_ATOM),
         ];
     }
 }

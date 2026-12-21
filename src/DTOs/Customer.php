@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\DTOs;
 
-use InvalidArgumentException;
+use PakPay\PakPay\Exceptions\ValidationException;
+use JsonSerializable;
 
 /**
  * Immutable value object describing the paying customer.
@@ -12,8 +13,10 @@ use InvalidArgumentException;
  * Note: no raw card data is ever held here. CNIC, when present, is only the
  * last 6 digits as required by certain wallet APIs (e.g. JazzCash pp_CNIC).
  */
-final class Customer
+final class Customer implements JsonSerializable
 {
+    use ImmutableDto;
+
     /**
      * @param string|null $name      Customer full name.
      * @param string|null $email     Customer email address.
@@ -21,10 +24,10 @@ final class Customer
      * @param string|null $cnicLast6 Last 6 digits of the customer CNIC, if required by the gateway.
      */
     public function __construct(
-        public ?string $name = null,
-        public ?string $email = null,
-        public ?string $mobile = null,
-        public ?string $cnicLast6 = null,
+        private ?string $name = null,
+        private ?string $email = null,
+        private ?string $mobile = null,
+        private ?string $cnicLast6 = null,
     ) {
         $this->name = self::cleanText($name, 'name');
         $this->email = self::cleanEmail($email);
@@ -45,7 +48,7 @@ final class Customer
         }
 
         if (preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
-            throw new InvalidArgumentException("Customer {$field} must not contain control characters.");
+            throw new ValidationException("Customer {$field} must not contain control characters.");
         }
 
         return $value;
@@ -56,7 +59,7 @@ final class Customer
         $email = self::cleanText($email, 'email');
 
         if ($email !== null && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-            throw new InvalidArgumentException("Customer email is not a valid email address: [{$email}].");
+            throw new ValidationException("Customer email is not a valid email address: [{$email}].");
         }
 
         return $email;
@@ -83,7 +86,7 @@ final class Customer
         }
 
         if (preg_match('/^03\d{9}$/', $digits) !== 1) {
-            throw new InvalidArgumentException(
+            throw new ValidationException(
                 "Customer mobile must be a Pakistani mobile number like 03019680302, got [{$mobile}]."
             );
         }
@@ -100,7 +103,7 @@ final class Customer
         $cnicLast6 = trim($cnicLast6);
 
         if (preg_match('/^\d{6}$/', $cnicLast6) !== 1) {
-            throw new InvalidArgumentException('Customer cnicLast6 must be exactly the last 6 digits of the CNIC.');
+            throw new ValidationException('Customer cnicLast6 must be exactly the last 6 digits of the CNIC.');
         }
 
         return $cnicLast6;
@@ -151,7 +154,7 @@ final class Customer
             return (string) $value;
         }
 
-        throw new InvalidArgumentException(
+        throw new ValidationException(
             "Customer {$field} must be a string, got " . get_debug_type($value) . '.'
         );
     }

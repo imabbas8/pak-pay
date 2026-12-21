@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use PakPay\PakPay\DTOs\PaymentRequest;
+use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
 use PakPay\PakPay\Facades\PakPay;
@@ -18,37 +19,29 @@ function safepayRequest(): PaymentRequest
 it('initialises an order and redirects to hosted checkout', function (): void {
     Http::fake([
         '*client/passport*' => Http::response(['data' => ['token' => 'TKN1']], 200),
-        '*order/v1/init*' => Http::response(['data' => ['tracker' => 'track_1']], 200),
+        '*order/payments/v3*' => Http::response(['data' => ['tracker' => ['token' => 'track_1']]], 200),
     ]);
 
     $response = PakPay::gateway('safepay')->checkout(safepayRequest());
 
     expect($response)->toBeInstanceOf(RedirectResponse::class);
     expect($response->getTargetUrl())
-        ->toContain('beacon=track_1')
-        ->toContain('env=sandbox');
+        ->toContain('tracker=track_1')
+        ->toContain('environment=sandbox');
 });
 
-it('regenerates the passport token on a 401 and retries', function (): void {
+it('fails clearly when Safepay rejects the merchant secret', function (): void {
     Http::fake([
-        '*client/passport*' => Http::sequence()
-            ->push(['data' => ['token' => 'TKN1']], 200)
-            ->push(['data' => ['token' => 'TKN2']], 200),
-        '*order/v1/init*' => Http::sequence()
-            ->push(['error' => 'unauthorized'], 401)
-            ->push(['data' => ['tracker' => 'track_after_retry']], 200),
+        '*order/payments/v3*' => Http::response(['error' => 'unauthorized'], 401),
     ]);
 
-    $response = PakPay::gateway('safepay')->checkout(safepayRequest());
-
-    // Success only if the driver re-fetched the token and retried the order.
-    expect($response->getTargetUrl())->toContain('beacon=track_after_retry');
-});
+    PakPay::gateway('safepay')->checkout(safepayRequest());
+})->throws(GatewayException::class, '401');
 
 it('returns Smart Payment Button data', function (): void {
     Http::fake([
         '*client/passport*' => Http::response(['data' => ['token' => 'TKN1']], 200),
-        '*order/v1/init*' => Http::response(['data' => ['tracker' => 'track_btn']], 200),
+        '*order/payments/v3*' => Http::response(['data' => ['tracker' => ['token' => 'track_btn']]], 200),
     ]);
 
     $data = PakPay::gateway('safepay')->smartButtonData(safepayRequest());
@@ -153,7 +146,7 @@ it('rejects a replayed webhook (stale timestamp)', function (): void {
 it('queries order status', function (): void {
     Http::fake([
         '*client/passport*' => Http::response(['data' => ['token' => 'TKN1']], 200),
-        '*order/v1/*' => Http::response(['data' => ['state' => 'TRACKER_COMPLETED', 'amount' => 15000]], 200),
+        '*reporter/api/v1/payments/*' => Http::response(['data' => ['tracker' => ['state' => 'TRACKER_ENDED', 'purchase_totals' => ['quote_amount' => ['amount' => 15000]]]]], 200),
     ]);
 
     $status = PakPay::gateway('safepay')->status('track_1');

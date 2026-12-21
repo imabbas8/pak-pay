@@ -24,7 +24,7 @@ it('computes the Safepay webhook signature to a known vector', function (): void
     $body = '{"type":"payment:created","data":{"state":"TRACKER_COMPLETED","tracker":"track_123","order_id":"ORDER-1","amount":15000}}';
 
     expect(safepayDriver()->computeWebhookSignature($body))
-        ->toBe('8a361c79148a23f04101a86d59161d1d69ac3815a9f190fe11828816ffb6ac44');
+        ->toBe('a76429eca8b69bad822c03876a677c58a81f5355ce053342de85fb15b2560dee2752c71fef14822ee52468c4dd8f768fffc74dd1f408e03fd134f3c341afcf35');
 });
 
 it('produces a different signature for tampered bodies', function (): void {

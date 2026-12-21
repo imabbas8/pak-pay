@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PakPay\PakPay\Drivers;
 
 use PakPay\PakPay\Contracts\GatewayDriver;
+use PakPay\PakPay\DTOs\CheckoutSession;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\DTOs\PaymentStatus;
@@ -21,7 +22,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
-use InvalidArgumentException;
+use PakPay\PakPay\Exceptions\ValidationException;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Support\Str;
@@ -67,6 +68,38 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      * The stable key used to identify this gateway (e.g. "jazzcash").
      */
     abstract public function name(): string;
+
+    /**
+     * Capabilities this gateway supports, e.g. ['checkout', 'charge', 'refund'].
+     * Drivers override with their real list; check with supports() instead of
+     * catching UnsupportedFlowException.
+     *
+     * @return list<string>
+     */
+    public function capabilities(): array
+    {
+        return ['verifyCallback', 'status'];
+    }
+
+    public function supports(string $capability): bool
+    {
+        return in_array($capability, $this->capabilities(), true);
+    }
+
+    /**
+     * Start hosted checkout and return the session (redirect + transaction
+     * id/tracker) so the payment can be stored and reconciled with status().
+     * Gateways that know their transaction id up front override this.
+     */
+    public function beginCheckout(PaymentRequest $request): CheckoutSession
+    {
+        return new CheckoutSession(
+            redirect: $this->checkout($request),
+            transactionId: null,
+            gateway: $this->name(),
+            orderId: $request->orderId,
+        );
+    }
 
     /**
      * {@inheritDoc}
@@ -148,14 +181,14 @@ abstract class AbstractGatewayDriver implements GatewayDriver
         $this->assertTransactionId($txnId);
 
         if ($amount <= 0) {
-            throw new InvalidArgumentException('Refund amount must be a positive integer in paisa.');
+            throw new ValidationException('Refund amount must be a positive integer in paisa.');
         }
     }
 
     protected function assertTransactionId(string $txnId): void
     {
         if (trim($txnId) === '') {
-            throw new InvalidArgumentException('Transaction id must not be empty.');
+            throw new ValidationException('Transaction id must not be empty.');
         }
     }
 
@@ -195,8 +228,10 @@ abstract class AbstractGatewayDriver implements GatewayDriver
         $timeout = (int) config('pakpay.http_timeout', 30);
         $connect = (int) config('pakpay.http_connect_timeout', 10);
 
+        // withOptions() instead of connectTimeout(): the latter only exists
+        // on Laravel 9+, this package still supports Laravel 8.
         return Http::timeout($timeout > 0 ? $timeout : 30)
-            ->connectTimeout($connect > 0 ? $connect : 10);
+            ->withOptions(['connect_timeout' => $connect > 0 ? $connect : 10]);
     }
 
     /**
