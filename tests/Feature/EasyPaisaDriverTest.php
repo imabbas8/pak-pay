@@ -44,8 +44,10 @@ it('initiates a mobile account charge', function (): void {
 
     $result = PakPay::gateway('easypaisa')->charge(easypaisaRequest());
 
-    expect($result->isPaid())->toBeTrue()
-        ->and($result->state)->toBe(PaymentState::PAID)
+    // Initiating the OTP is not payment: processing, not paid.
+    expect($result->isPaid())->toBeFalse()
+        ->and($result->success)->toBeFalse()
+        ->and($result->state)->toBe(PaymentState::PROCESSING)
         ->and($result->transactionId)->toBe('TXN-9');
 });
 

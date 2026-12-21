@@ -15,6 +15,9 @@ function capturedRedirectTtl(): int
 {
     $captured = null;
 
+    // Checkout first claims its idempotency key with an atomic add.
+    Cache::shouldReceive('add')->once()->andReturnTrue();
+
     Cache::shouldReceive('put')
         ->once()
         ->andReturnUsing(function (string $key, array $value, $expiry) use (&$captured): bool {
