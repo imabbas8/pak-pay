@@ -35,13 +35,23 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: json, openssl, mbstring
+          extensions: json, openssl, mbstring, dom, xml, xmlwriter, tokenizer, ctype, fileinfo, curl
           coverage: none
 
       - name: Install dependencies
         run: |
-          composer require --no-update --no-interaction --dev \
+          # Old Laravel lines are end-of-life and carry security advisories
+          # with no patched release; Composer 2.11+ blocks installing them
+          # at all. This is a test-only matrix, so allow the install here.
+          composer config policy.advisories.block false
+          # The Laravel Pest plugin is not used by this suite and its
+          # constraints block newer Laravel lines, so drop it in CI.
+          composer remove --no-update --no-interaction --dev pestphp/pest-plugin-laravel || true
+          composer require --no-update --no-interaction \
             "illuminate/contracts:${{ matrix.laravel }}" \
+            "illuminate/http:${{ matrix.laravel }}" \
+            "illuminate/support:${{ matrix.laravel }}"
+          composer require --no-update --no-interaction --dev \
             "orchestra/testbench:${{ matrix.testbench }}" \
             "pestphp/pest:${{ matrix.pest }}"
           composer update --prefer-dist --no-interaction --no-progress

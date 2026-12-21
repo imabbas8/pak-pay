@@ -4,6 +4,54 @@ All notable changes to `pak-pay/pak-pay` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-21
+
+A money-safety release: duplicates and replays are refused before they can
+move money twice, and an unfinished payment is never reported as paid.
+
+### Changed
+- **EasyPaisa Mobile Account `charge()` now returns `processing`, not
+  `paid`.** A successful initiate only issues the OTP; the customer has not
+  paid yet. `success` is now documented (and true) only when funds were
+  captured. A refused EasyPaisa charge is `failed` (retryable), not
+  `pending`; an empty response code is `unknown`.
+- Result amounts come from the gateway's own response. Where the gateway
+  reports no amount, `amount` is `null` instead of echoing the requested
+  amount back as if it had been confirmed.
+- JazzCash transaction timestamps and the EasyPaisa hosted expiry are now
+  computed in `Asia/Karachi`, whatever timezone the server runs in.
+- The package description now says what is true: JazzCash, EasyPaisa,
+  Safepay and NayaPay are implemented; PayFast and Raast are roadmap
+  scaffolds.
+
+### Added
+- **Idempotency guard** on charge, refund and hosted checkout. A repeat
+  with the same key (`PaymentRequest(idempotencyKey: ...)`, or the order id
+  by default) throws the new `DuplicatePaymentException` before reaching
+  the gateway. A definitive decline releases the claim for a safe retry.
+  Window: `PAKPAY_IDEMPOTENCY_TTL` (default 24h, `0` disables). Refunds
+  accept their own key for repeat partial refunds:
+  `refund($txnId, $amount, 'refund-2')`.
+- **Callback replay protection for JazzCash, EasyPaisa and NayaPay** (Safepay
+  already had it): a delivered signed return is single-use and a replay is
+  rejected. Window: `PAKPAY_CALLBACK_REPLAY_TTL` (default 24h, `0` disables).
+- `PaymentResult::matches()` / `assertMatches($orderId, $amount)` — the
+  amount/order check a verified callback still needs before fulfilment,
+  throwing the new `PaymentMismatchException`.
+- `PakPay::remainingRefundable()` and
+  `PakPay::assertPartialRefundAllowed()` so partial refunds never exceed
+  the captured amount.
+- README: CSRF exemption for gateway return routes (a plain `web` route
+  answers 419), a secure callback example with the amount/order check, and
+  Packagist badges.
+
+### Notes
+- The idempotency and replay guards use the cache and are best-effort; the
+  durable duplicate protection remains a unique constraint on the order in
+  your own database, with `status()` reconciliation for unknown outcomes.
+- Gateway endpoints and signature schemes marked `// VERIFY` still need
+  confirmation against each gateway's official sandbox/docs.
+
 ## [2.0.0] - 2026-09-04
 
 A security release. It is a **major** version because two signature
