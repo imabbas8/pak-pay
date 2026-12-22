@@ -1,5 +1,12 @@
 name: tests
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -9,6 +16,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     name: PHP ${{ matrix.php }} / Laravel ${{ matrix.laravel }}
 
@@ -26,6 +34,8 @@ jobs:
           - { php: '8.3', laravel: '12.*', testbench: '^10.0', pest: '^3.0' }
           - { php: '8.4', laravel: '12.*', testbench: '^10.0', pest: '^3.0' }
           - { php: '8.4', laravel: '13.*', testbench: '^11.0', pest: '^3.0' }
+          - { php: '8.5', laravel: '12.*', testbench: '^10.0', pest: '^3.0' }
+          - { php: '8.5', laravel: '13.*', testbench: '^11.0', pest: '^3.0' }
 
     steps:
       - name: Checkout
@@ -38,6 +48,15 @@ jobs:
           extensions: json, openssl, mbstring, dom, xml, xmlwriter, tokenizer, ctype, fileinfo, curl
           coverage: none
 
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-php${{ matrix.php }}-laravel${{ matrix.laravel }}-${{ hashFiles('composer.json') }}
+          restore-keys: |
+            composer-${{ runner.os }}-php${{ matrix.php }}-laravel${{ matrix.laravel }}-
+            composer-${{ runner.os }}-
+
       - name: Install dependencies
         run: |
           # Old Laravel lines are end-of-life and carry security advisories
@@ -48,8 +67,10 @@ jobs:
           # constraints block newer Laravel lines, so drop it in CI.
           composer remove --no-update --no-interaction --dev pestphp/pest-plugin-laravel || true
           composer require --no-update --no-interaction \
+            "illuminate/console:${{ matrix.laravel }}" \
             "illuminate/contracts:${{ matrix.laravel }}" \
             "illuminate/http:${{ matrix.laravel }}" \
+            "illuminate/routing:${{ matrix.laravel }}" \
             "illuminate/support:${{ matrix.laravel }}"
           composer require --no-update --no-interaction --dev \
             "orchestra/testbench:${{ matrix.testbench }}" \
