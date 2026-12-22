@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security issue
+    url: https://github.com/imabbas8/pak-pay/security/policy
+    about: Do not open a public issue for a security problem. Follow the security policy instead.
