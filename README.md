@@ -1376,4 +1376,17 @@ Safepay sandbox account. PakPay v2.5.2 fixes from that test are clean:
 checkout path fixed, status amount fixed, Guzzle 8 support for Laravel 13.
 
 GitHub: https://github.com/imabbas8/pak-pay
+## Growth features (v2.6.0)
+
+- **COD to online** — `PakPay::codToOnline($request, 'My Shop')` returns a
+  checkout link plus a ready WhatsApp message link for the customer.
+- **Payment recovery** — `PakPay::recoverPayment($request)` new link +
+  WhatsApp retry message for a failed payment.
+- **Subscriptions** — `PakPay::subscriptionSchedule(49900, 'monthly', 12, '2026-01-01')`
+  due dates and amounts for recurring billing.
+- **Qist / installments** — `PakPay::installments(100000, 3)` exact split.
+- **Split payments** — `PakPay::splitPayment(100001, ['seller'=>90,'platform'=>10])`
+  marketplace split, paisa-exact.
+- **Urdu labels** — `PakPay::urduLabels()` paid/pending/failed in Urdu for
+  shop dashboards.
 
