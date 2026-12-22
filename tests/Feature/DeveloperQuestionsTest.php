@@ -85,7 +85,11 @@ it('refuses a duplicate PayFast void instead of voiding twice', function (): voi
 it('doctor warns when the cache store forgets between requests', function (): void {
     config(['cache.default' => 'array', 'pakpay.mode' => 'sandbox']);
 
-    $this->artisan('pakpay:doctor')
-        ->expectsOutputToContain('forgets between requests')
-        ->expectsOutputToContain('duplicate IPN');
+    // expectsOutputToContain() only exists on Laravel 9+; capture the
+    // output instead so this also runs on the Laravel 8 matrix line.
+    \Illuminate\Support\Facades\Artisan::call('pakpay:doctor');
+    $output = \Illuminate\Support\Facades\Artisan::output();
+
+    expect($output)->toContain('forgets between requests')
+        ->and($output)->toContain('duplicate IPN');
 });
