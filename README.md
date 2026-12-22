@@ -775,7 +775,9 @@ is 49999 paisa. Per-request `cancelUrl` (Safepay) and `expiryMinutes`
 
 For your app tests, `PakPay::fake()` swaps every gateway for an in-memory
 fake that records calls. `php artisan pakpay:doctor` checks mode, keys,
-return URLs, endpoints and cache in plain words. `PaymentPaid`,
+return URLs, endpoints and cache in plain words. It validates per-gateway
+mode overrides and shop profiles too, and only fails on gateways that are
+actually configured for use, unused gateways warn instead. `PaymentPaid`,
 `PaymentFailed` and `PaymentRefunded` events fire through the facade, and
 opt-in logging (`PAKPAY_LOGGING=true`) redacts secrets and personal data.
 `PakPay::callbackRoute('jazzcash', $handler)` registers a CSRF-exempt
