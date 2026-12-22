@@ -22,6 +22,11 @@ final class AcmeBankDriver extends AbstractGatewayDriver
         return 'acmebank';
     }
 
+    public function capabilities(): array
+    {
+        return ['charge'];
+    }
+
     public function charge(PaymentRequest $request): PaymentResult
     {
         return new PaymentResult(
@@ -50,6 +55,18 @@ it('lets a custom driver implement only the flows it supports', function (): voi
 
     expect($result->isPaid())->toBeTrue()
         ->and($result->transactionId)->toBe('ACME-1');
+});
+
+it('does not claim capabilities a custom driver did not implement', function (): void {
+    app(PakPayManager::class)->extend('acmebank', static fn (): GatewayDriver => new AcmeBankDriver([], 'sandbox'));
+
+    $driver = PakPay::gateway('acmebank');
+
+    expect($driver->supports('charge'))->toBeTrue()
+        ->and($driver->supports('checkout'))->toBeFalse()
+        ->and($driver->supports('verifyCallback'))->toBeFalse()
+        ->and($driver->supports('refund'))->toBeFalse()
+        ->and($driver->supports('status'))->toBeFalse();
 });
 
 it('makes an unimplemented flow throw rather than fake a result', function (): void {
