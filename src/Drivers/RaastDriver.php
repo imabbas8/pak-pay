@@ -28,4 +28,15 @@ final class RaastDriver extends AbstractGatewayDriver
     {
         return 'raast';
     }
+
+    /**
+     * {@inheritDoc}
+     *
+     * Scaffold only, so no flow is supported yet. Declared explicitly so
+     * supports() never claims a flow that would throw.
+     */
+    public function capabilities(): array
+    {
+        return [];
+    }
 }

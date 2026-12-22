@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.6.0 - 2026-12-22
+
+- Growth features: COD-to-online WhatsApp link, payment recovery, subscription schedule, qist/installments, split payments, Urdu labels.
+- Merged community fixes: Raast capabilities, doctor default-gateway validation, redirect page fallback.
+
 All notable changes to `pak-pay/pak-pay` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
