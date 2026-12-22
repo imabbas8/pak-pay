@@ -15,6 +15,17 @@ it('PayFast is implemented and Raast remains a scaffold', function (): void {
     expect(PakPay::gateway('payfast')->supports('checkout'))->toBeTrue();
 });
 
+it('Raast scaffold does not claim any capability', function (): void {
+    $raast = PakPay::gateway('raast');
+
+    expect($raast->capabilities())->toBe([])
+        ->and($raast->supports('checkout'))->toBeFalse()
+        ->and($raast->supports('charge'))->toBeFalse()
+        ->and($raast->supports('verifyCallback'))->toBeFalse()
+        ->and($raast->supports('refund'))->toBeFalse()
+        ->and($raast->supports('status'))->toBeFalse();
+});
+
 it('Raast scaffold throws UnsupportedFlow for checkout', function (): void {
     PakPay::gateway('raast')->checkout(new PaymentRequest(amount: 15000, orderId: 'ORDER-1'));
 })->throws(UnsupportedFlowException::class);
