@@ -1200,21 +1200,7 @@ on PHP 8.3 / Laravel 12; CI re-runs the full matrix on push):
 | 10      | 8.x       | 8.2 | 3.x  | ✅ 121 passed |
 | 11      | 9.x       | 8.2 | 3.x  | ✅ 121 passed |
 | 12      | 10.x      | 8.3 | 3.x  | ✅ 121 passed |
-| 13 (`v13.15.0`) | 11.x | 8.4 | 3.x¹ | ✅ 121 passed |
-
-¹ **Laravel 13 note.** The package itself runs fine on Laravel 13. The only catch
-is the **test-only** dependency `pestphp/pest-plugin-laravel`, whose latest
-release supports Laravel ≤ 12 — so a plain `composer require laravel/framework:13.*`
-fails to resolve **in the test toolchain only**. The tests use Testbench's own
-`$this->get()/assertStatus()` helpers (not the plugin), so CI simply removes the
-plugin for the Laravel 13 jobs and the full suite passes:
-
-```bash
-composer remove --dev pestphp/pest-plugin-laravel --no-update
-composer require "laravel/framework:13.*" "orchestra/testbench:11.*" --dev --no-update
-composer update --prefer-stable --with-all-dependencies
-vendor/bin/pest        # → full suite passed
-```
+| 13 (`v13.15.0`) | 11.x | 8.4 | 3.x  | ✅ 121 passed |
 
 PHP **8.0** and **8.1** aren't installed on the dev machine above, but the
 library code contains zero 8.1+ syntax (see [§5](#5-php-version-compatibility)),
