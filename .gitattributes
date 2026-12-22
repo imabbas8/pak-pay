@@ -13,3 +13,4 @@
 /CONTRIBUTING.md    export-ignore
 /SECURITY.md        export-ignore
 /phpunit.xml.dist   export-ignore
+/preview*.png       export-ignore
