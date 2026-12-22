@@ -58,3 +58,11 @@ jobs:
 
       - name: Run the test suite
         run: vendor/bin/pest --colors=always
+
+      # The standalone demos claim to run without a Laravel app. Run both
+      # so a missing container binding or a stale endpoint in an example
+      # fails CI instead of failing for the first user who tries it.
+      - name: Run the standalone demos
+        run: |
+          php examples/demo.php
+          php examples/demo-all-gateways.php
