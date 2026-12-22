@@ -1,8 +1,12 @@
 <?php
+
 declare(strict_types=1);
+
 namespace PakPay\PakPay\DTOs;
+
 use Illuminate\Http\RedirectResponse;
 use JsonSerializable;
+
 /**
  * A started hosted checkout: the redirect to send the customer to, plus the
  * transaction id / tracker the gateway will know this payment by, so you can
@@ -16,7 +20,8 @@ final class CheckoutSession implements JsonSerializable
         private ?string $transactionId = null,
         private ?string $gateway = null,
         private ?string $orderId = null,
-    ) {}
+    ) {
+    }
     /** @return array<string, mixed> */
     public function toArray(): array
     {

@@ -9,7 +9,6 @@ use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\DuplicatePaymentException;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\PaymentMismatchException;
-use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Facades\PakPay;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;

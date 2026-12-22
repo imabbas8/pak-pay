@@ -1,9 +1,13 @@
 <?php
+
 declare(strict_types=1);
+
 namespace PakPay\PakPay\Console;
+
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use PakPay\PakPay\PakPayManager;
+
 /**
  * php artisan pakpay:doctor — checks mode, default gateway, per-gateway keys,
  * return URLs, endpoints and cache, and reports problems in plain words.

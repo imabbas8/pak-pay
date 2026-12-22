@@ -1,6 +1,9 @@
 <?php
+
 declare(strict_types=1);
+
 namespace PakPay\PakPay\Testing;
+
 use PakPay\PakPay\Contracts\GatewayDriver;
 use PakPay\PakPay\DTOs\CheckoutSession;
 use PakPay\PakPay\DTOs\PaymentRequest;
@@ -10,6 +13,7 @@ use PakPay\PakPay\DTOs\RefundResult;
 use PakPay\PakPay\Enums\PaymentState;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+
 /**
  * In-memory gateway for your app tests: PakPay::fake() swaps every gateway
  * for this, records calls, and returns paid results unless you queue others.
@@ -21,9 +25,17 @@ final class FakeGatewayDriver implements GatewayDriver
     public array $calls = [];
     /** @var list<PaymentResult> */
     private array $chargeResults = [];
-    public function __construct(private string $gatewayName = 'fake') {}
-    public function name(): string { return $this->gatewayName; }
-    public function supports(string $capability): bool { return true; }
+    public function __construct(private string $gatewayName = 'fake')
+    {
+    }
+    public function name(): string
+    {
+        return $this->gatewayName;
+    }
+    public function supports(string $capability): bool
+    {
+        return true;
+    }
     /** Queue the result the next charge() returns. */
     public function queueChargeResult(PaymentResult $result): self
     {
@@ -48,9 +60,11 @@ final class FakeGatewayDriver implements GatewayDriver
     {
         $this->calls[] = ['method' => 'charge', 'args' => [$request]];
         return array_shift($this->chargeResults) ?? new PaymentResult(
-            success: true, state: PaymentState::PAID,
+            success: true,
+            state: PaymentState::PAID,
             transactionId: 'fake_txn_' . $request->orderId,
-            orderId: $request->orderId, amount: $request->amount,
+            orderId: $request->orderId,
+            amount: $request->amount,
             gateway: $this->gatewayName,
         );
     }
@@ -58,7 +72,8 @@ final class FakeGatewayDriver implements GatewayDriver
     {
         $this->calls[] = ['method' => 'verifyCallback', 'args' => [$request]];
         return new PaymentResult(
-            success: true, state: PaymentState::PAID,
+            success: true,
+            state: PaymentState::PAID,
             transactionId: (string) $request->input('transaction_id', 'fake_txn'),
             orderId: $request->input('order_id') !== null ? (string) $request->input('order_id') : null,
             amount: $request->input('amount') !== null ? (int) $request->input('amount') : null,

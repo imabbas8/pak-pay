@@ -8,7 +8,6 @@ use PakPay\PakPay\Exceptions\DuplicatePaymentException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Facades\PakPay;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 it('callback fuzz: tampered or malformed payloads never verify', function (array $payload): void {

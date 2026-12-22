@@ -6,7 +6,6 @@ namespace PakPay\PakPay\DTOs;
 
 use DateTimeImmutable;
 use JsonSerializable;
-
 use Illuminate\Support\Arr;
 use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\PaymentMismatchException;

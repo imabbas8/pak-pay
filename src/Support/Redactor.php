@@ -1,6 +1,9 @@
 <?php
+
 declare(strict_types=1);
+
 namespace PakPay\PakPay\Support;
+
 /**
  * Strip secrets and personal data from a payload before logging it.
  * Keys matching password/secret/token/signature/cnic/mobile/email/card are

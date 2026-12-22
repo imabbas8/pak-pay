@@ -1,7 +1,11 @@
 <?php
+
 declare(strict_types=1);
+
 namespace PakPay\PakPay\DTOs;
+
 use LogicException;
+
 /**
  * Read-only property access for DTOs on every supported PHP version
  * (readonly properties need PHP 8.1; this package supports 8.0).

@@ -145,10 +145,14 @@ final class PayFastDriver extends AbstractGatewayDriver
         }
 
         return new RefundResult(
-            gateway: $this->name(), success: $success, transactionId: $txnId,
+            gateway: $this->name(),
+            success: $success,
+            transactionId: $txnId,
             refundId: isset($data['transaction_id']) ? (string) $data['transaction_id'] : null,
-            amount: $amount, gatewayCode: $code !== '' ? $code : null,
-            message: isset($data['message']) ? (string) $data['message'] : null, raw: $data,
+            amount: $amount,
+            gatewayCode: $code !== '' ? $code : null,
+            message: isset($data['message']) ? (string) $data['message'] : null,
+            raw: $data,
         );
     }
 
@@ -160,7 +164,9 @@ final class PayFastDriver extends AbstractGatewayDriver
         $code = (string) ($data['code'] ?? $data['status_code'] ?? '');
 
         return new PaymentStatus(
-            gateway: $this->name(), state: $this->mapCode($code), transactionId: $txnId,
+            gateway: $this->name(),
+            state: $this->mapCode($code),
+            transactionId: $txnId,
             amount: isset($data['txnamt']) ? Money::decimalToPaisa((string) $data['txnamt']) : null,
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['status_msg']) ? (string) $data['status_msg'] : (isset($data['message']) ? (string) $data['message'] : null),
@@ -184,8 +190,10 @@ final class PayFastDriver extends AbstractGatewayDriver
         return new PaymentStatus(
             gateway: $this->name(),
             state: $success ? PaymentState::CANCELLED : $this->mapCode($code),
-            transactionId: $txnId, gatewayCode: $code !== '' ? $code : null,
-            message: isset($data['message']) ? (string) $data['message'] : null, raw: $data,
+            transactionId: $txnId,
+            gatewayCode: $code !== '' ? $code : null,
+            message: isset($data['message']) ? (string) $data['message'] : null,
+            raw: $data,
         );
     }
 
@@ -228,9 +236,12 @@ final class PayFastDriver extends AbstractGatewayDriver
     {
         $token = $this->accessToken();
 
-        return $this->gatewayCall(fn () => $method === 'GET'
+        return $this->gatewayCall(
+            fn () => $method === 'GET'
             ? $this->http()->withToken($token)->acceptJson()->get($this->endpoint('api') . $path, $params)
             : $this->http()->withToken($token)->asForm()->acceptJson()->post($this->endpoint('api') . $path, $params),
-            $action, $retryable);
+            $action,
+            $retryable
+        );
     }
 }

@@ -1,0 +1,415 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$currency\.$#'
+			identifier: property.private
+			count: 2
+			path: src/Drivers/AbstractGatewayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$orderId\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/AbstractGatewayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$returnUrl\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/AbstractGatewayDriver.php
+
+		-
+			message: '#^Method Illuminate\\Http\\Client\\Response\:\:header\(\) invoked with 2 parameters, 1 required\.$#'
+			identifier: arguments.count
+			count: 1
+			path: src/Drivers/AbstractGatewayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\CheckoutSession\:\:\$redirect\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/EasyPaisaDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\Customer\:\:\$email\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/EasyPaisaDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\Customer\:\:\$mobile\.$#'
+			identifier: property.private
+			count: 3
+			path: src/Drivers/EasyPaisaDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$customer\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/EasyPaisaDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$expiryMinutes\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/EasyPaisaDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$idempotencyKey\.$#'
+			identifier: property.private
+			count: 2
+			path: src/Drivers/EasyPaisaDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$orderId\.$#'
+			identifier: property.private
+			count: 7
+			path: src/Drivers/EasyPaisaDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$returnUrl\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/EasyPaisaDriver.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between string and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: src/Drivers/EasyPaisaDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\CheckoutSession\:\:\$redirect\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\Customer\:\:\$cnicLast6\.$#'
+			identifier: property.private
+			count: 3
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\Customer\:\:\$mobile\.$#'
+			identifier: property.private
+			count: 3
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$amount\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$currency\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$customer\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$description\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$idempotencyKey\.$#'
+			identifier: property.private
+			count: 2
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$meta\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$orderId\.$#'
+			identifier: property.private
+			count: 6
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$returnUrl\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between string and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: src/Drivers/JazzCashDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\CheckoutSession\:\:\$redirect\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/NayaPayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$amount\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/NayaPayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$currency\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/NayaPayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$description\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/NayaPayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$idempotencyKey\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/NayaPayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$orderId\.$#'
+			identifier: property.private
+			count: 5
+			path: src/Drivers/NayaPayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$returnUrl\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/NayaPayDriver.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between string and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: src/Drivers/NayaPayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\CheckoutSession\:\:\$redirect\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\Customer\:\:\$email\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\Customer\:\:\$mobile\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$cancelUrl\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$currency\.$#'
+			identifier: property.private
+			count: 2
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$customer\.$#'
+			identifier: property.private
+			count: 2
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$description\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$idempotencyKey\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$orderId\.$#'
+			identifier: property.private
+			count: 7
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$returnUrl\.$#'
+			identifier: property.private
+			count: 3
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>currency" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: src/Drivers/PayFastDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\CheckoutSession\:\:\$redirect\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/SafepayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$amount\.$#'
+			identifier: property.private
+			count: 2
+			path: src/Drivers/SafepayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$cancelUrl\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/SafepayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$currency\.$#'
+			identifier: property.private
+			count: 2
+			path: src/Drivers/SafepayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$idempotencyKey\.$#'
+			identifier: property.private
+			count: 2
+			path: src/Drivers/SafepayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$meta\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/SafepayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$orderId\.$#'
+			identifier: property.private
+			count: 6
+			path: src/Drivers/SafepayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$returnUrl\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Drivers/SafepayDriver.php
+
+		-
+			message: '#^Method PakPay\\PakPay\\Drivers\\SafepayDriver\:\:withPassport\(\) is unused\.$#'
+			identifier: method.unused
+			count: 1
+			path: src/Drivers/SafepayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\CheckoutSession\:\:\$gateway\.$#'
+			identifier: property.private
+			count: 1
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\CheckoutSession\:\:\$redirect\.$#'
+			identifier: property.private
+			count: 1
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\CheckoutSession\:\:\$transactionId\.$#'
+			identifier: property.private
+			count: 1
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$orderId\.$#'
+			identifier: property.private
+			count: 2
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentResult\:\:\$amount\.$#'
+			identifier: property.private
+			count: 1
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentResult\:\:\$orderId\.$#'
+			identifier: property.private
+			count: 2
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentResult\:\:\$raw\.$#'
+			identifier: property.private
+			count: 4
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentResult\:\:\$state\.$#'
+			identifier: property.private
+			count: 4
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentResult\:\:\$transactionId\.$#'
+			identifier: property.private
+			count: 2
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\RefundResult\:\:\$success\.$#'
+			identifier: property.private
+			count: 1
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\RefundResult\:\:\$transactionId\.$#'
+			identifier: property.private
+			count: 1
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Call to function method_exists\(\) with Illuminate\\Routing\\Route and ''withoutMiddleware'' will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Method PakPay\\PakPay\\Contracts\\GatewayDriver\:\:refund\(\) invoked with 3 parameters, 2 required\.$#'
+			identifier: arguments.count
+			count: 1
+			path: src/PakPayManager.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\CheckoutSession\:\:\$redirect\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Testing/FakeGatewayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$amount\.$#'
+			identifier: property.private
+			count: 1
+			path: src/Testing/FakeGatewayDriver.php
+
+		-
+			message: '#^Access to private property PakPay\\PakPay\\DTOs\\PaymentRequest\:\:\$orderId\.$#'
+			identifier: property.private
+			count: 5
+			path: src/Testing/FakeGatewayDriver.php

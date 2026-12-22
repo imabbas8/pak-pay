@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use PakPay\PakPay\DTOs\Customer;
 use PakPay\PakPay\DTOs\PaymentRequest;
-use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\Events\PaymentPaid;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\PakPayException;

@@ -7,7 +7,6 @@ namespace PakPay\PakPay\DTOs;
 use DateTimeImmutable;
 use Illuminate\Support\Arr;
 use JsonSerializable;
-
 use PakPay\PakPay\Enums\PaymentState;
 
 /**

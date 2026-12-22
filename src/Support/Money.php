@@ -1,7 +1,11 @@
 <?php
+
 declare(strict_types=1);
+
 namespace PakPay\PakPay\Support;
+
 use PakPay\PakPay\Exceptions\ValidationException;
+
 /** Integer-only money conversions. Floats never touch an amount. */
 final class Money
 {
