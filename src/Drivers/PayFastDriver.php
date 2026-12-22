@@ -39,7 +39,7 @@ final class PayFastDriver extends AbstractGatewayDriver
 
     public function capabilities(): array
     {
-        return ['checkout', 'verifyCallback', 'refund', 'status', 'void'];
+        return ['checkout', 'beginCheckout', 'checkoutFields', 'verifyCallback', 'refund', 'status', 'void'];
     }
 
     public function checkout(PaymentRequest $request): RedirectResponse

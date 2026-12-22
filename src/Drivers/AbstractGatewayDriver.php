@@ -70,20 +70,58 @@ abstract class AbstractGatewayDriver implements GatewayDriver
     abstract public function name(): string;
 
     /**
-     * Capabilities this gateway supports, e.g. ['checkout', 'charge', 'refund'].
+     * Legacy capability names accepted by supports() as aliases of the
+     * canonical flow name. Safepay originally declared "smartButton" while
+     * the flow method is smartButtonData(), so both spellings keep working.
+     *
+     * @var array<string, string>
+     */
+    protected const CAPABILITY_ALIASES = [
+        'smartButton' => 'smartButtonData',
+    ];
+
+    /**
+     * Capabilities this gateway supports, named after the flow methods:
+     * checkout, beginCheckout, checkoutFields, checkoutForm,
+     * smartButtonData, charge, verifyCallback, refund, status and void.
      * Drivers override with their real list; check with supports() instead of
-     * catching UnsupportedFlowException.
+     * catching UnsupportedFlowException. The base driver supports nothing,
+     * because every flow it provides throws UnsupportedFlowException, so a
+     * scaffold or custom driver must declare only the flows it implements.
+     * A custom driver that implements checkout() should also declare
+     * beginCheckout, which the base class provides on top of checkout().
      *
      * @return list<string>
      */
     public function capabilities(): array
     {
-        return ['verifyCallback', 'status'];
+        return [];
     }
 
+    /**
+     * Whether this gateway supports a capability, named after the flow
+     * method (for example supports('smartButtonData')). The legacy alias
+     * supports('smartButton') is still accepted, and a driver that declares
+     * the legacy name in capabilities() still answers the canonical name.
+     */
     public function supports(string $capability): bool
     {
-        return in_array($capability, $this->capabilities(), true);
+        // Accept the name as given, its canonical form when it is a legacy
+        // alias, and the legacy form when the canonical name was given, so
+        // a driver declaring either spelling answers both.
+        $names = [$capability];
+
+        foreach (self::CAPABILITY_ALIASES as $legacy => $canonical) {
+            if ($capability === $legacy) {
+                $names[] = $canonical;
+            }
+
+            if ($capability === $canonical) {
+                $names[] = $legacy;
+            }
+        }
+
+        return array_intersect($names, $this->capabilities()) !== [];
     }
 
     /**

@@ -59,7 +59,7 @@ final class SafepayDriver extends AbstractGatewayDriver
 
     public function capabilities(): array
     {
-        return ['checkout', 'smartButton', 'verifyCallback', 'refund', 'status'];
+        return ['checkout', 'beginCheckout', 'smartButtonData', 'verifyCallback', 'refund', 'status'];
     }
 
     /**

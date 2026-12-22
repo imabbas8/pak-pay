@@ -41,7 +41,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
 
     public function capabilities(): array
     {
-        return ['checkout', 'verifyCallback', 'status'];
+        return ['checkout', 'beginCheckout', 'checkoutFields', 'verifyCallback', 'status'];
     }
 
     /**

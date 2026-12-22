@@ -764,7 +764,13 @@ return $session->redirect;
 ```
 
 Check what a gateway can do with `PakPay::gateway('easypaisa')->supports('refund')`
-instead of catching exceptions. DTOs are immutable and JSON-serializable;
+instead of catching exceptions. Capability names match the flow method names:
+`checkout`, `beginCheckout`, `checkoutFields`, `checkoutForm`,
+`smartButtonData`, `charge`, `verifyCallback`, `refund`, `status` and `void`.
+For example `PakPay::gateway('safepay')->supports('smartButtonData')` and
+`PakPay::gateway('jazzcash')->supports('checkoutForm')` are both true. The
+older Safepay spelling `supports('smartButton')` is still accepted as an
+alias. DTOs are immutable and JSON-serializable;
 results carry `gateway` and `createdAt`. Validation errors are
 `ValidationException` (part of the `PakPayException` family), and gateway
 errors expose `gateway()`, `errorCode()` and `httpStatus()`.

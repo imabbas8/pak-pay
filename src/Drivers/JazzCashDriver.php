@@ -53,7 +53,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
 
     public function capabilities(): array
     {
-        return ['checkout', 'charge', 'verifyCallback', 'refund', 'status'];
+        return ['checkout', 'beginCheckout', 'checkoutForm', 'charge', 'verifyCallback', 'refund', 'status'];
     }
 
     /**

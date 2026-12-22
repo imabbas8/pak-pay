@@ -42,7 +42,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
 
     public function capabilities(): array
     {
-        return ['checkout', 'charge', 'verifyCallback', 'status'];
+        return ['checkout', 'beginCheckout', 'checkoutFields', 'charge', 'verifyCallback', 'status'];
     }
 
     /**
