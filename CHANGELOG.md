@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.6.0 - 2026-12-22
+
+- Growth features: COD-to-online WhatsApp link, payment recovery, subscription schedule, qist/installments, split payments, Urdu labels.
+- Merged community fixes: Raast capabilities, doctor default-gateway validation, redirect page fallback.
+
 All notable changes to `pak-pay/pak-pay` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -31,6 +36,34 @@ code, not only answered:
 - Facade docblock now lists `void()`, `paymentLink()` and `reconcile()`;
   manager `refund()`/`void()` stay compatible with custom drivers that
   implement only the contract signature.
+
+### Fixed
+- Raast and custom drivers no longer claim unsupported capabilities (#3):
+  the base driver now reports no capabilities, and the Raast scaffold
+  declares an empty capability list, so `supports()` never returns true
+  for a flow that would throw `UnsupportedFlowException`. A custom driver
+  must declare only the flows it implements.
+- `pakpay:doctor` now validates the default gateway (#4): an empty default,
+  the Raast scaffold as default, and an unresolvable default gateway name
+  are reported as problems instead of the command reporting that PakPay
+  looks ready. Custom gateways registered with `extend()` still resolve.
+- The payment redirect page now shows a visible fallback (#5): the
+  redirecting message and the continue button are always rendered outside
+  `<noscript>`, so a customer is not left on a blank page when a Content
+  Security Policy blocks the inline auto-submit script while JavaScript
+  stays enabled. The form also guards against being submitted twice.
+
+## [2.5.2]
+
+Fixes from testing Safepay end to end on a real Laravel 13.1 app with a real
+Safepay sandbox account, as recorded in the README.
+
+### Fixed
+- Safepay sandbox checkout path corrected to `/embedded/`, so the hosted
+  checkout URL opens.
+- Safepay status amount parsing corrected from the real status response.
+- Guzzle 8 is allowed (`guzzlehttp/guzzle ^7.2 || ^8.0`), so the package
+  installs on Laravel 13.
 
 ## [2.5.0] - 2026-12-21
 
