@@ -109,19 +109,53 @@ final class PayFastDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
-        $duplicate = $this->assertCallbackNotReplayed($provided);
         $code = (string) ($payload['code'] ?? $payload['status_code'] ?? $payload['PROCCODE'] ?? '');
         $state = $this->mapCode($code);
+        $transactionId = isset($payload['transaction_id']) && (string) $payload['transaction_id'] !== ''
+            ? (string) $payload['transaction_id']
+            : null;
+        $message = isset($payload['message']) ? (string) $payload['message'] : null;
+
+        // Important: the callback signature above covers only merchant,
+        // amount and basket fields. It does not authenticate the status
+        // code, so a callback on its own must never be trusted as proof of
+        // payment. Treat it as a notification and confirm the transaction
+        // through the authenticated status API before reporting a state.
+        // Confirmation runs before the replay claim, so a failed
+        // confirmation does not burn the callback for a genuine retry.
+        if (filter_var($this->config['callback_confirm_status'] ?? true, FILTER_VALIDATE_BOOLEAN)) {
+            if ($transactionId === null) {
+                $state = PaymentState::UNKNOWN;
+                $message = 'PayFast callback could not be confirmed, transaction_id is missing.';
+            } else {
+                $confirmed = $this->status($transactionId);
+                $confirmedBasket = $confirmed->raw['basket_id'] ?? $confirmed->raw['BASKET_ID'] ?? null;
+
+                if ($confirmedBasket !== null && $basketId !== '' && (string) $confirmedBasket !== $basketId) {
+                    throw SignatureVerificationException::mismatch($this->name());
+                }
+
+                if ($confirmed->amount !== null && $amount !== '' && $confirmed->amount !== Money::decimalToPaisa($amount)) {
+                    throw SignatureVerificationException::mismatch($this->name());
+                }
+
+                $state = $confirmed->state;
+                $code = $confirmed->gatewayCode ?? $code;
+                $message = $confirmed->message ?? $message;
+            }
+        }
+
+        $duplicate = $this->assertCallbackNotReplayed($provided);
 
         return new PaymentResult(
             gateway: $this->name(),
             success: PaymentState::isSuccessful($state),
             state: $state,
-            transactionId: isset($payload['transaction_id']) ? (string) $payload['transaction_id'] : ($basketId !== '' ? $basketId : null),
+            transactionId: $transactionId ?? ($basketId !== '' ? $basketId : null),
             orderId: $basketId !== '' ? $basketId : null,
             amount: $amount !== '' ? Money::decimalToPaisa($amount) : null,
             gatewayCode: $code !== '' ? $code : null,
-            message: isset($payload['message']) ? (string) $payload['message'] : null,
+            message: $message,
             raw: $payload,
             duplicate: $duplicate,
         );
