@@ -1,6 +1,6 @@
 # PakPay
 
-![PakPay — Pakistani payment gateways for Laravel](preview-readme.png)
+![PakPay — Pakistani payment gateways for Laravel](preview-v2.6.0.png)
 
 **GitHub:** [github.com/imabbas8/pak-pay](https://github.com/imabbas8/pak-pay) · **Install:** `composer require pak-pay/pak-pay`
 
@@ -11,7 +11,7 @@
 [![Company](https://img.shields.io/badge/Debug%20Flow-debugflow.com-0b5fff)](https://debugflow.com)
 [![PHP](https://img.shields.io/badge/PHP-8.0%20--%208.4-777BB4?logo=php&logoColor=white)](#requirements)
 [![Laravel](https://img.shields.io/badge/Laravel-8%20--%2013-FF2D20?logo=laravel&logoColor=white)](#requirements)
-[![Tests](https://img.shields.io/badge/tests-179%20passed-success)](#testing)
+[![Tests](https://img.shields.io/badge/tests-passing-success)](#testing)
 [![License](https://img.shields.io/badge/license-MIT-green)](#license)
 
 A single, unified Laravel API for accepting payments through Pakistani payment gateways.
@@ -197,10 +197,18 @@ Copy the block you need into your app's `.env`. Only fill in the gateways you us
 | `PAKPAY_MODE` | `sandbox` | Flips **every** gateway between `sandbox` and `production` endpoints. |
 | `PAKPAY_GATEWAY` | `jazzcash` | Default gateway used when you call `PakPay::checkout()` without `gateway()`. |
 | `PAKPAY_ROUTE_PREFIX` | `pakpay` | URL prefix for the hosted-redirect route (`/{prefix}/redirect/{token}`). |
+| `PAKPAY_ROUTE_ENABLED` | `true` | Set `false` to stop the package registering the hosted-redirect route. |
+| `PAKPAY_ROUTE_NAME` | `pakpay.redirect` | Route name for the hosted-redirect route. |
+| `PAKPAY_ROUTE_RATE_LIMIT` | `30` | Requests per minute per IP allowed on the one-time redirect route. |
 | `PAKPAY_REDIRECT_TTL` | `10` | Minutes a signed hosted-checkout payload stays in the cache. The token is one-time regardless. |
 | `PAKPAY_IDEMPOTENCY_TTL` | `86400` | Seconds a charge/refund idempotency claim is remembered; a repeat is refused. `0` disables. |
 | `PAKPAY_CALLBACK_REPLAY_TTL` | `86400` | Seconds a delivered callback signature is remembered. `0` disables. |
 | `PAKPAY_CALLBACK_DUPLICATE_ACK` | `true` | Duplicate IPN/webhook returns a result flagged `duplicate` to acknowledge with 200; `false` rejects it with `SignatureVerificationException`. |
+| `PAKPAY_LOGGING` | `false` | Opt-in logging of charge, callback and refund results through the facade, with secrets and personal data redacted. |
+| `PAKPAY_LOG_CHANNEL` | (default channel) | Log channel used when `PAKPAY_LOGGING` is on. |
+| `PAKPAY_HTTP_TIMEOUT` | `30` | Seconds before a gateway HTTP call times out. |
+| `PAKPAY_HTTP_CONNECT_TIMEOUT` | `10` | Seconds allowed to establish the connection to a gateway. |
+| `PAKPAY_HTTP_RETRIES` | `2` | Retries for read-only status inquiries, with backoff. |
 | **JazzCash** | | |
 | `JAZZCASH_MERCHANT_ID` | — | Merchant ID (`pp_MerchantID`). |
 | `JAZZCASH_PASSWORD` | — | Merchant password (`pp_Password`). |
@@ -229,7 +237,23 @@ Copy the block you need into your app's `.env`. Only fill in the gateways you us
 | `NAYAPAY_HASH_KEY` | — | HMAC signing key. |
 | `NAYAPAY_RETURN_URL` | — | Signed-return URL. |
 | `NAYAPAY_CURRENCY` | `PKR` | Transaction currency. |
-| **PayFast / Raast** | — | Scaffolded — `PAYFAST_*` / `RAAST_*` keys reserved, drivers not implemented yet. |
+| **PayFast** | | |
+| `PAYFAST_MERCHANT_ID` | (none) | Merchant ID from PayFast onboarding. |
+| `PAYFAST_MERCHANT_NAME` | (none) | Merchant name, used in the checkout and IPN signature. |
+| `PAYFAST_SECURED_KEY` | (none) | Secured key used for the PayFast API token request. |
+| `PAYFAST_RETURN_URL` | (none) | Where PayFast returns the customer after checkout. |
+| `PAYFAST_CANCEL_URL` | (none) | Failure or cancel URL sent to PayFast, falls back to the return URL. |
+| `PAYFAST_IPN_URL` | (none) | IPN (callback) URL sent to PayFast, falls back to the return URL. |
+| `PAYFAST_CURRENCY` | `PKR` | Transaction currency. |
+| `PAYFAST_SANDBOX_API_URL` | `https://ipg1.apps.net.pk/Ecommerce/api/Transaction` | Sandbox API base URL, override with the URL issued at onboarding. |
+| `PAYFAST_SANDBOX_CHECKOUT_URL` | `https://ipg1.apps.net.pk/Ecommerce/api/Transaction/PostTransaction` | Sandbox hosted checkout URL. |
+| `PAYFAST_API_URL` | `https://ipg1.apps.net.pk/Ecommerce/api/Transaction` | Production API base URL, override with the URL issued at onboarding. |
+| `PAYFAST_CHECKOUT_URL` | `https://ipg1.apps.net.pk/Ecommerce/api/Transaction/PostTransaction` | Production hosted checkout URL. |
+| **Raast** | | Scaffolded driver, keys reserved for an aggregator integration. |
+| `RAAST_MERCHANT_ID` | (none) | Reserved merchant ID. The Raast driver throws `UnsupportedFlowException` for now. |
+| `RAAST_SECRET` | (none) | Reserved secret. |
+| `RAAST_RETURN_URL` | (none) | Reserved return URL. |
+| `RAAST_CURRENCY` | `PKR` | Reserved transaction currency. |
 
 ### JazzCash
 
@@ -570,12 +594,17 @@ When you fill a key in `.env`, this is the **driver file** that actually uses it
 
 | `.env` key | Config path | Read by (driver file) |
 |------------|-------------|------------------------|
-| `JAZZCASH_MERCHANT_ID`, `JAZZCASH_PASSWORD`, `JAZZCASH_INTEGRITY_SALT`, `JAZZCASH_RETURN_URL`, `JAZZCASH_CURRENCY`, `JAZZCASH_LANGUAGE`, `JAZZCASH_HOSTED_SEND_PASSWORD` | `pakpay.gateways.jazzcash.*` | `src/Drivers/JazzCashDriver.php` |
+| `JAZZCASH_MERCHANT_ID`, `JAZZCASH_PASSWORD`, `JAZZCASH_INTEGRITY_SALT`, `JAZZCASH_RETURN_URL`, `JAZZCASH_CURRENCY`, `JAZZCASH_LANGUAGE`, `JAZZCASH_HOSTED_SEND_PASSWORD`, `JAZZCASH_TXN_EXPIRY_MINUTES` | `pakpay.gateways.jazzcash.*` | `src/Drivers/JazzCashDriver.php` |
 | `EASYPAISA_STORE_ID`, `EASYPAISA_HASH_KEY`, `EASYPAISA_ACCOUNT_NUM`, `EASYPAISA_RETURN_URL` | `pakpay.gateways.easypaisa.*` | `src/Drivers/EasyPaisaDriver.php` |
-| `SAFEPAY_CLIENT_KEY`, `SAFEPAY_SECRET_KEY`, `SAFEPAY_WEBHOOK_SECRET`, `SAFEPAY_RETURN_URL`, `SAFEPAY_CANCEL_URL`, `SAFEPAY_CURRENCY` | `pakpay.gateways.safepay.*` | `src/Drivers/SafepayDriver.php` |
+| `SAFEPAY_CLIENT_KEY`, `SAFEPAY_SECRET_KEY`, `SAFEPAY_WEBHOOK_SECRET`, `SAFEPAY_WEBHOOK_DEDUP_TTL`, `SAFEPAY_RETURN_URL`, `SAFEPAY_CANCEL_URL`, `SAFEPAY_CURRENCY` | `pakpay.gateways.safepay.*` | `src/Drivers/SafepayDriver.php` |
 | `NAYAPAY_MERCHANT_ID`, `NAYAPAY_API_KEY`, `NAYAPAY_HASH_KEY`, `NAYAPAY_RETURN_URL`, `NAYAPAY_CURRENCY` | `pakpay.gateways.nayapay.*` | `src/Drivers/NayaPayDriver.php` |
-| `PAYFAST_*`, `RAAST_*` | `pakpay.gateways.payfast.*`, `…raast.*` | `src/Drivers/PayFastDriver.php`, `RaastDriver.php` (scaffolds) |
-| `PAKPAY_MODE`, `PAKPAY_GATEWAY`, `PAKPAY_ROUTE_PREFIX` | `pakpay.mode`, `pakpay.default`, `pakpay.route.prefix` | `src/PakPayManager.php`, `src/PakPayServiceProvider.php` |
+| `PAYFAST_MERCHANT_ID`, `PAYFAST_MERCHANT_NAME`, `PAYFAST_SECURED_KEY`, `PAYFAST_RETURN_URL`, `PAYFAST_CANCEL_URL`, `PAYFAST_IPN_URL`, `PAYFAST_CURRENCY`, `PAYFAST_SANDBOX_API_URL`, `PAYFAST_SANDBOX_CHECKOUT_URL`, `PAYFAST_API_URL`, `PAYFAST_CHECKOUT_URL` | `pakpay.gateways.payfast.*` | `src/Drivers/PayFastDriver.php` |
+| `RAAST_MERCHANT_ID`, `RAAST_SECRET`, `RAAST_RETURN_URL`, `RAAST_CURRENCY` | `pakpay.gateways.raast.*` | `src/Drivers/RaastDriver.php` (scaffold) |
+| `PAKPAY_MODE`, `PAKPAY_GATEWAY` | `pakpay.mode`, `pakpay.default` | `src/PakPayManager.php` |
+| `PAKPAY_ROUTE_ENABLED`, `PAKPAY_ROUTE_PREFIX`, `PAKPAY_ROUTE_NAME`, `PAKPAY_ROUTE_RATE_LIMIT` | `pakpay.route.*` | `routes/web.php`, `src/PakPayServiceProvider.php` |
+| `PAKPAY_LOGGING`, `PAKPAY_LOG_CHANNEL` | `pakpay.logging.*` | `src/PakPayManager.php` |
+| `PAKPAY_REDIRECT_TTL`, `PAKPAY_IDEMPOTENCY_TTL`, `PAKPAY_CALLBACK_REPLAY_TTL`, `PAKPAY_CALLBACK_DUPLICATE_ACK` | `pakpay.redirect_ttl`, `pakpay.idempotency_ttl`, `pakpay.callback_replay_ttl`, `pakpay.callback_duplicate_ack` | `src/Drivers/AbstractGatewayDriver.php` |
+| `PAKPAY_HTTP_TIMEOUT`, `PAKPAY_HTTP_CONNECT_TIMEOUT`, `PAKPAY_HTTP_RETRIES` | `pakpay.http_timeout`, `pakpay.http_connect_timeout`, `pakpay.http_retries` | `src/Drivers/AbstractGatewayDriver.php` |
 
 ### `PaymentRequest` — what you build and pass in
 
@@ -584,13 +613,16 @@ Pass it to `checkout()` and `charge()`.
 
 | Variable | Type | Required | Default | Where/how to use |
 |----------|------|:--------:|---------|------------------|
-| `amount` | `int` | ✅ | — | Amount in **paisa** (1 PKR = 100). `150_00` = PKR 150. Must be > 0 or it throws `InvalidArgumentException`. |
+| `amount` | `int` | ✅ | (none) | Amount in **paisa** (1 PKR = 100). `150_00` = PKR 150. Must be > 0 or it throws `ValidationException`. |
 | `orderId` | `string` | ✅ | — | Your unique order/reference id. Must not be empty. Echoed back in `$result->orderId`. |
 | `currency` | `string` | ❌ | `'PKR'` | ISO currency code. Pakistani gateways use `PKR`. |
 | `description` | `?string` | ❌ | `null` | Shown to the customer on the hosted page. |
 | `customer` | `?Customer` | ❌ | `null` | A `Customer` object — **required for `charge()`** (wallet needs a mobile). |
 | `returnUrl` | `?string` | ❌ | `null` | Per-request override of the gateway's configured return URL. |
 | `meta` | `array` | ❌ | `[]` | Arbitrary data echoed back where the gateway supports it. |
+| `idempotencyKey` | `?string` | ❌ | `null` | Unique key for this payment attempt. A repeat charge or checkout with the same key is refused instead of moving money twice. Defaults to the order id when not given. |
+| `cancelUrl` | `?string` | ❌ | `null` | Per-request cancel or failure URL, where the gateway supports one (Safepay, PayFast). Must be https, http is only allowed for localhost in development. |
+| `expiryMinutes` | `?int` | ❌ | `null` | How long the customer has to complete the payment, where the gateway supports it (EasyPaisa). Must be positive when given. |
 
 ```php
 use PakPay\PakPay\DTOs\PaymentRequest;
@@ -637,8 +669,14 @@ Customer::fromArray(['mobile' => '03019680302', 'cnic_last6' => '123456']);
 | `amount` | `?int` | Captured amount in paisa, if reported. |
 | `gatewayCode` | `?string` | Raw gateway response code. |
 | `message` | `?string` | Human-readable gateway message. |
-| `raw` | `array` | The **full** raw gateway payload — log this for auditing/disputes. |
+| `raw` | `array` | The **full** raw gateway payload, log this for auditing and disputes. |
+| `gateway` | `?string` | Which gateway produced this result, for example `jazzcash`. |
+| `createdAt` | `?DateTimeImmutable` | When the result was created. Defaults to now when the driver does not set it. |
+| `duplicate` | `bool` | `true` when this exact signed callback or IPN was already delivered once. Acknowledge it, never fulfil twice. |
 | `isPaid()` | `bool` (method) | `true` only when `success && state === PaymentState::PAID`. Use this for your branch. |
+| `isDuplicate()` | `bool` (method) | Same flag as `duplicate`, as a method. Check it before acting on a callback. |
+| `rawPayload()` / `rawValue($key, $default)` | `array` / `mixed` (methods) | The raw payload, or one value from it in dot notation, for example `rawValue('data.tracker')`. |
+| `matches($orderId, $amount)` / `assertMatches($orderId, $amount)` | `bool` / `PaymentResult` (methods) | Does this result pay exactly the order and amount you expected? `assertMatches()` throws `PaymentMismatchException` when it does not. Check before fulfilling. |
 
 ```php
 $result = PakPay::gateway('jazzcash')->charge($request);
@@ -704,7 +742,10 @@ You reach these via `PakPay::gateway('name')->method(...)`.
 | `PakPayException` | Base class — catch this to handle any PakPay error. |
 | `SignatureVerificationException` | A callback/webhook signature is missing, wrong, or replayed. **Never trust the payload when this throws.** |
 | `UnsupportedFlowException` | The gateway does not support that flow (e.g. Safepay `charge()`). |
-| `GatewayException` | Config missing or the gateway returned an error. |
+| `GatewayException` | Config missing or the gateway returned an error. Exposes `gateway()`, `errorCode()` and `httpStatus()`. |
+| `ValidationException` | Invalid input detected before any gateway call, for example a non-positive amount or a malformed mobile number. |
+| `DuplicatePaymentException` | The same charge, refund or hosted checkout was submitted again with an idempotency key or order id that was already claimed. Reconcile the first attempt with `status()` instead of retrying. |
+| `PaymentMismatchException` | A verified callback does not match the expected order id or amount, thrown by `assertMatches()`. Do not fulfil the order. |
 
 ### Config keys (`config/pakpay.php`)
 
@@ -715,9 +756,16 @@ for the env names. Read at runtime with `config('pakpay.<key>')`:
 |------------|-----|-----|
 | `pakpay.default` | `PAKPAY_GATEWAY` | Gateway used when you don't pass one to `gateway()`. |
 | `pakpay.mode` | `PAKPAY_MODE` | `sandbox` or `production` — flips every gateway's endpoints. |
+| `pakpay.route.enabled` | `PAKPAY_ROUTE_ENABLED` | Whether the package registers the hosted-redirect route (default `true`). |
 | `pakpay.route.prefix` | `PAKPAY_ROUTE_PREFIX` | URL prefix for the hosted-redirect route. |
-| `pakpay.route.middleware` | — | Middleware array for that route (default `['web']`). |
+| `pakpay.route.name` | `PAKPAY_ROUTE_NAME` | Route name for the hosted-redirect route (default `pakpay.redirect`). |
+| `pakpay.route.rate_limit` | `PAKPAY_ROUTE_RATE_LIMIT` | Requests per minute per IP on the redirect route (default `30`). |
+| `pakpay.route.middleware` | (none) | Middleware array for that route (default `['web']`). |
+| `pakpay.logging.enabled` / `pakpay.logging.channel` | `PAKPAY_LOGGING` / `PAKPAY_LOG_CHANNEL` | Opt-in redacted result logging, and the channel it writes to. |
 | `pakpay.redirect_ttl` | `PAKPAY_REDIRECT_TTL` | Minutes a stashed hosted-checkout payload stays valid (default `10`). |
+| `pakpay.idempotency_ttl` / `pakpay.callback_replay_ttl` | `PAKPAY_IDEMPOTENCY_TTL` / `PAKPAY_CALLBACK_REPLAY_TTL` | Seconds idempotency claims and delivered callback signatures are remembered (default `86400`, `0` disables). |
+| `pakpay.callback_duplicate_ack` | `PAKPAY_CALLBACK_DUPLICATE_ACK` | Acknowledge duplicate callbacks flagged `duplicate`, or reject them when `false`. |
+| `pakpay.http_timeout` / `pakpay.http_connect_timeout` / `pakpay.http_retries` | `PAKPAY_HTTP_TIMEOUT` / `PAKPAY_HTTP_CONNECT_TIMEOUT` / `PAKPAY_HTTP_RETRIES` | Gateway HTTP timeouts in seconds and status inquiry retries. |
 | `pakpay.gateways.<name>.*` | per-gateway `*` | Credentials + endpoints for each gateway. |
 
 ## Gateway capability matrix
@@ -837,9 +885,10 @@ kabhi chat, git ya browser mein mat rakho; sirf `.env` mein, server par.
 
 ## Har test kya check karta hai (test documentation)
 
-Poora suite: **179 tests, 410 assertions** — PHP 8.0–8.4, Laravel 8–13
-matrix par CI mein chalta hai. Demo keys + `Http::fake()` use hote hain:
-koi real paisa, koi live gateway call nahi.
+Poora suite PHP 8.0 se 8.4 aur Laravel 8 se 13 matrix par CI mein
+chalta hai. Live result upar wale CI badge par hai, yahan hard-coded
+count nahi rakha kyunke har PR ke sath purana ho jata hai. Demo keys
++ `Http::fake()` use hote hain: koi real paisa, koi live gateway call nahi.
 
 | Test file | Kya check karta hai | Is se kya hota hai |
 |---|---|---|
@@ -873,7 +922,7 @@ Demo keys ke sath `php examples/demo-all-gateways.php` chalaya, ye result aya:
 | Safepay | webhook `paid=yes tracker=track_demo` | SHA512 webhook verify hota hai |
 | NayaPay | callback `paid=yes amount=49999` | Signed return verify hota hai |
 | PayFast | IPN `paid=yes amount=49999 paisa` | IPN signature verify, amount paisa mein |
-| Poora suite | **179 passed, 410 assertions** | Har flow, har security check pass |
+| Poora suite | **Sab pass** (live count CI badge par) | Har flow, har security check pass |
 | Laravel 8 / PHP 8.0 | **174 passed** (pichla run, local reproduce karke fix kiya) | Purani Laravel par bhi sab chalta hai |
 | Laravel 12 / PHP 8.3 | **174 passed** (pichla run) | Nayi Laravel par bhi sab chalta hai |
 
@@ -1073,7 +1122,9 @@ Yes — **Laravel 8 → 13 on PHP 8.0 → 8.4**. The package source deliberately
 avoids PHP 8.1-only syntax (native `enum`, `readonly` properties), so it
 installs cleanly on PHP 8.0 / Laravel 8; `$result->state` is a plain string
 constant (`PaymentState::PAID === 'paid'`). CI runs the full
-PHP 8.0–8.4 × Laravel 8–13 matrix, and the suite is **179 tests**.
+PHP 8.0 to 8.4 and Laravel 8 to 13 matrix. The CI badge at the top of
+this README is the live result, no test count is hard-coded here because
+it goes stale with every PR.
 On Laravel 13, Guzzle 8 is allowed (`guzzlehttp/guzzle ^7.2 || ^8.0`) —
 that fix shipped in v2.5.2 after real Safepay sandbox testing.
 
@@ -1115,7 +1166,9 @@ composer install        # installs dev deps (Pest, Testbench)
 composer test           # or: vendor/bin/pest
 ```
 
-Expected result: **179 passing tests (410 assertions)** — all green. ✅
+Expected result: **all tests passing**, all green. The exact count
+grows with the suite, so it is not hard-coded here. The CI badge at the
+top of this README shows the live result on the full matrix. ✅
 
 > **Note on the dev toolchain.** The package *runtime* supports PHP `^8.0`, but
 > the *test* dependencies do not all go that low: Pest 3 / Testbench 11 need PHP
@@ -1186,8 +1239,8 @@ composer require "orchestra/testbench:^6.0 || ^7.0 || ^8.0 || ^9.0 || ^10.0 || ^
 ```
 
 Testbench → Laravel map: `6.*`→8, `7.*`→9, `8.*`→10, `9.*`→11, `10.*`→12, `11.*`→13.
-CI (`.github/workflows/ci.yml`) runs the full PHP 8.0–8.4 × Laravel 8–13 matrix
-automatically on every push/PR.
+CI (`.github/workflows/tests.yml`) runs the full PHP 8.0 to 8.4 and
+Laravel 8 to 13 matrix automatically on every push and pull request.
 
 **Verified locally** — the v2.0.0 suite (121 tests) was run against every
 supported Laravel line; v2.1.0 adds 14 money-safety tests (135 total, verified
@@ -1337,7 +1390,7 @@ sandbox account, keys kept only in the local `.env`:
 JazzCash and EasyPaisa sandbox portals were not issuing keys at test time;
 their keys come from merchant/developer onboarding. Until those arrive,
 JazzCash, EasyPaisa, NayaPay and PayFast are verified with demo keys and
-the test suite (179 tests), and Safepay is verified on a real sandbox
+the test suite, and Safepay is verified on a real sandbox
 account.
 ## PakPay v2.5.2 — user guide
 
@@ -1376,4 +1429,17 @@ Safepay sandbox account. PakPay v2.5.2 fixes from that test are clean:
 checkout path fixed, status amount fixed, Guzzle 8 support for Laravel 13.
 
 GitHub: https://github.com/imabbas8/pak-pay
+## Growth features (v2.6.0)
+
+- **COD to online** — `PakPay::codToOnline($request, 'My Shop')` returns a
+  checkout link plus a ready WhatsApp message link for the customer.
+- **Payment recovery** — `PakPay::recoverPayment($request)` new link +
+  WhatsApp retry message for a failed payment.
+- **Subscriptions** — `PakPay::subscriptionSchedule(49900, 'monthly', 12, '2026-01-01')`
+  due dates and amounts for recurring billing.
+- **Qist / installments** — `PakPay::installments(100000, 3)` exact split.
+- **Split payments** — `PakPay::splitPayment(100001, ['seller'=>90,'platform'=>10])`
+  marketplace split, paisa-exact.
+- **Urdu labels** — `PakPay::urduLabels()` paid/pending/failed in Urdu for
+  shop dashboards.
 
