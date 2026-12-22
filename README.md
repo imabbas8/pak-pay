@@ -774,7 +774,15 @@ is 49999 paisa. Per-request `cancelUrl` (Safepay) and `expiryMinutes`
 (EasyPaisa) are supported.
 
 For your app tests, `PakPay::fake()` swaps every gateway for an in-memory
-fake that records calls. `php artisan pakpay:doctor` checks mode, keys,
+fake that records calls: the six built-in gateways, custom gateways
+registered with `extend()` before or after the `fake()` call, and merchant
+profiles such as `PakPay::gateway('jazzcash', profile: 'shop2')` (the
+profile must still exist in config). Each gateway resolves to a fake
+carrying its own name, so a charge through `gateway('easypaisa')` returns a
+result labelled `easypaisa`, not the default gateway. All of them share one
+call log and queue with the fake `fake()` returns, and each recorded call
+carries the `gateway` and `profile` it was made through.
+`php artisan pakpay:doctor` checks mode, keys,
 return URLs, endpoints and cache in plain words. `PaymentPaid`,
 `PaymentFailed` and `PaymentRefunded` events fire through the facade, and
 opt-in logging (`PAKPAY_LOGGING=true`) redacts secrets and personal data.

@@ -29,6 +29,7 @@ use PakPay\PakPay\Events\PaymentRefunded;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
 use PakPay\PakPay\Support\Redactor;
 use PakPay\PakPay\Testing\FakeGatewayDriver;
+use Closure;
 
 /**
  * Factory + facade root for PakPay.
@@ -42,6 +43,12 @@ use PakPay\PakPay\Testing\FakeGatewayDriver;
  */
 class PakPayManager extends Manager
 {
+    /** The active fake after fake() is called, null in normal operation. */
+    private ?FakeGatewayDriver $fakeDriver = null;
+
+    /** True while fake() itself registers creators, so extend() lets it. */
+    private bool $registeringFake = false;
+
     /**
      * The default gateway key, from config('pakpay.default').
      */
@@ -123,6 +130,14 @@ class PakPayManager extends Manager
                 'pakpay',
                 "No profile [{$profile}] configured for gateway [{$resolved}]."
             );
+        }
+
+        // Under fake() a profile resolves to the fake wearing that gateway
+        // and profile identity, never a real driver with real credentials.
+        // The profile must still exist in config, so a typo fails in tests
+        // exactly as it would in production.
+        if ($this->fakeDriver !== null && isset($this->customCreators[$resolved])) {
+            return $this->fakeDriver->forGateway($resolved, $profile);
         }
 
         $config = array_replace_recursive($base, $override);
@@ -311,15 +326,57 @@ class PakPayManager extends Manager
     }
 
     /**
-     * Swap every gateway for an in-memory fake for your app tests.
+     * Register a custom gateway creator. While fake() is active the fake
+     * wins: a gateway registered after fake() is swapped for the fake too,
+     * so no registration order can leak a real driver into app tests.
+     *
+     * @param string $driver
+     * @return $this
+     */
+    public function extend($driver, Closure $callback)
+    {
+        if ($this->fakeDriver !== null && ! $this->registeringFake) {
+            $name = self::normaliseGatewayName((string) $driver);
+            $fake = $this->fakeDriver;
+
+            parent::extend($name, static fn (): FakeGatewayDriver => $fake->forGateway($name));
+            $this->forgetDrivers();
+
+            return $this;
+        }
+
+        return parent::extend($driver, $callback);
+    }
+
+    /**
+     * Swap every gateway for an in-memory fake for your app tests: the six
+     * built-in gateways, any custom gateway registered with extend()
+     * before or after this call, and merchant profiles. Each gateway
+     * resolves to a fake carrying its own name, sharing one call log and
+     * queue with the fake returned here (the default gateway instance).
      * Returns the fake so tests can queue results and assert calls.
      */
     public function fake(): FakeGatewayDriver
     {
         $fake = new FakeGatewayDriver($this->getDefaultDriver());
 
-        foreach (['jazzcash', 'easypaisa', 'safepay', 'nayapay', 'payfast', 'raast'] as $name) {
-            $this->extend($name, static fn (): FakeGatewayDriver => $fake);
+        // Capture custom gateways registered so far before overwriting the
+        // built-in creators. On a second fake() call this also keeps the
+        // custom names the first call swapped.
+        $names = array_unique(array_merge(
+            ['jazzcash', 'easypaisa', 'safepay', 'nayapay', 'payfast', 'raast'],
+            array_keys($this->customCreators)
+        ));
+
+        $this->fakeDriver = $fake;
+        $this->registeringFake = true;
+
+        try {
+            foreach ($names as $name) {
+                $this->extend($name, static fn (): FakeGatewayDriver => $fake->forGateway($name));
+            }
+        } finally {
+            $this->registeringFake = false;
         }
 
         $this->forgetDrivers();

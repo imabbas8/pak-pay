@@ -15,7 +15,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Facade;
 
 /**
- * @method static GatewayDriver gateway(string|null $name = null)
+ * @method static GatewayDriver gateway(string|null $name = null, string|null $profile = null)
+ * @method static \PakPay\PakPay\PakPayManager extend(string $driver, \Closure $callback)
  * @method static RedirectResponse checkout(PaymentRequest $request)
  * @method static \PakPay\PakPay\DTOs\CheckoutSession beginCheckout(PaymentRequest $request)
  * @method static bool supports(string $capability)
