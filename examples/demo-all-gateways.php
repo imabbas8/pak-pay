@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Demo run for every gateway with DEMO keys only — no real money, no network
+ * Demo run for every gateway with DEMO keys only, no real money, no network
  * to a live gateway. Run: php examples/demo-all-gateways.php
  *
  * Shows each gateway's signing/verification working, and that tampering is
@@ -75,7 +75,7 @@ echo 'EasyPaisa merchantHashedReq: ' . substr($hash, 0, 24) . "...\n";
 $safepay = new SafepayDriver([
     'client_key' => 'sec_demo', 'secret_key' => 'demo-secret', 'webhook_secret' => 'whsec_demo',
     'return_url' => 'https://shop.test/return', 'currency' => 'PKR',
-    'endpoints' => ['sandbox' => ['api' => 'https://sandbox.api.getsafepay.com', 'checkout' => 'https://sandbox.api.getsafepay.com/checkout/pay', 'environment' => 'sandbox'], 'production' => []],
+    'endpoints' => ['sandbox' => ['api' => 'https://sandbox.api.getsafepay.com', 'checkout' => 'https://sandbox.api.getsafepay.com/embedded/', 'environment' => 'sandbox'], 'production' => []],
     'paths' => ['passport' => '/client/passport/v1/token', 'order' => '/order/payments/v3/', 'status' => '/reporter/api/v1/payments/', 'refund' => '/order/v1/refund'],
 ], 'sandbox');
 $body = '{"type":"payment.succeeded","data":{"success":true,"tracker":"track_demo","order_id":"ORDER-DEMO-1","amount":49999}}';
