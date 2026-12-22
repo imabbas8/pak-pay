@@ -44,9 +44,6 @@ jobs:
           # with no patched release; Composer 2.11+ blocks installing them
           # at all. This is a test-only matrix, so allow the install here.
           composer config policy.advisories.block false
-          # The Laravel Pest plugin is not used by this suite and its
-          # constraints block newer Laravel lines, so drop it in CI.
-          composer remove --no-update --no-interaction --dev pestphp/pest-plugin-laravel || true
           composer require --no-update --no-interaction \
             "illuminate/contracts:${{ matrix.laravel }}" \
             "illuminate/http:${{ matrix.laravel }}" \
