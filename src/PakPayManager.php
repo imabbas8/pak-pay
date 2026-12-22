@@ -587,6 +587,17 @@ class PakPayManager extends Manager
         return $summary;
     }
 
+    /** COD order ko online payment mein badlo: WhatsApp link with checkout. */
+    public function codToOnline(\PakPay\PakPay\DTOs\PaymentRequest $r, string $shop = ''): array
+    { $l=$this->paymentLink($r); $l['whatsapp']=\PakPay\PakPay\Support\Growth::whatsAppLink($r->customer,$l['url'],$shop); return $l; }
+    /** Failed payment recovery: naya link + WhatsApp message. */
+    public function recoverPayment(\PakPay\PakPay\DTOs\PaymentRequest $r): array
+    { $l=$this->paymentLink($r); $l['whatsapp']=\PakPay\PakPay\Support\Growth::recoveryMessage($r->customer,$l['url']); return $l; }
+    public function subscriptionSchedule(int $a,string $e,int $c,string $s): array { return \PakPay\PakPay\Support\Growth::subscriptionSchedule($a,$e,$c,$s); }
+    public function installments(int $t,int $m): array { return \PakPay\PakPay\Support\Growth::installments($t,$m); }
+    public function splitPayment(int $t,array $p): array { return \PakPay\PakPay\Support\Growth::split($t,$p); }
+    public function urduLabels(): array { return \PakPay\PakPay\Support\Growth::urduLabels(); }
+
     /**
      * Proxy: status inquiry on the default gateway.
      */
