@@ -141,7 +141,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
-        $this->assertCallbackNotReplayed($provided);
+        $duplicate = $this->assertCallbackNotReplayed($provided);
 
         $statusValue = (string) ($payload['status'] ?? $payload['transaction_status'] ?? '');
         $state = $this->mapState($statusValue);
@@ -156,6 +156,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
             gatewayCode: $statusValue !== '' ? $statusValue : null,
             message: isset($payload['message']) ? (string) $payload['message'] : null,
             raw: $payload,
+            duplicate: $duplicate,
         );
     }
 

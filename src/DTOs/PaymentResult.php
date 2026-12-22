@@ -7,6 +7,7 @@ namespace PakPay\PakPay\DTOs;
 use DateTimeImmutable;
 use JsonSerializable;
 
+use Illuminate\Support\Arr;
 use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\PaymentMismatchException;
 
@@ -41,6 +42,7 @@ final class PaymentResult implements JsonSerializable
         private array $raw = [],
         private ?string $gateway = null,
         private ?DateTimeImmutable $createdAt = null,
+        private bool $duplicate = false,
     ) {
         $this->createdAt = $createdAt ?? new DateTimeImmutable();
     }
@@ -51,6 +53,29 @@ final class PaymentResult implements JsonSerializable
     public function isPaid(): bool
     {
         return $this->success && PaymentState::isSuccessful($this->state);
+    }
+
+    /**
+     * True when this exact signed callback/IPN was already delivered once.
+     * Gateways re-deliver until they get a 200, so a duplicate is returned
+     * (not thrown) for you to acknowledge — but NEVER fulfil twice:
+     * check isDuplicate() (and your order state) before acting.
+     */
+    public function isDuplicate(): bool
+    {
+        return $this->duplicate;
+    }
+
+    /** @return array<string, mixed> The full raw gateway payload, for reconciliation/auditing. */
+    public function rawPayload(): array
+    {
+        return $this->raw;
+    }
+
+    /** One value from the raw payload, dot notation: rawValue('data.tracker'). */
+    public function rawValue(string $key, mixed $default = null): mixed
+    {
+        return Arr::get($this->raw, $key, $default);
     }
 
     /**
@@ -100,6 +125,7 @@ final class PaymentResult implements JsonSerializable
             'message' => $this->message,
             'raw' => $this->raw,
             'gateway' => $this->gateway,
+            'duplicate' => $this->duplicate,
             'created_at' => $this->createdAt?->format(DATE_ATOM),
         ];
     }

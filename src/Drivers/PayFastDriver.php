@@ -109,7 +109,7 @@ final class PayFastDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
-        $this->assertCallbackNotReplayed($provided);
+        $duplicate = $this->assertCallbackNotReplayed($provided);
         $code = (string) ($payload['code'] ?? $payload['status_code'] ?? $payload['PROCCODE'] ?? '');
         $state = $this->mapCode($code);
 
@@ -123,6 +123,7 @@ final class PayFastDriver extends AbstractGatewayDriver
             gatewayCode: $code !== '' ? $code : null,
             message: isset($payload['message']) ? (string) $payload['message'] : null,
             raw: $payload,
+            duplicate: $duplicate,
         );
     }
 
@@ -167,13 +168,18 @@ final class PayFastDriver extends AbstractGatewayDriver
         );
     }
 
-    public function void(string $txnId): PaymentStatus
+    public function void(string $txnId, ?string $idempotencyKey = null): PaymentStatus
     {
         $this->assertTransactionId($txnId);
+        $claim = $this->claimIdempotency('void', $idempotencyKey ?? $txnId);
         $response = $this->apiCall('POST', '/transaction/void/' . urlencode($txnId), [], 'void');
         $data = $this->decodeResponse($response);
         $code = (string) ($data['code'] ?? $data['status_code'] ?? '');
         $success = in_array($code, ['00', '79'], true);
+
+        if (! $success) {
+            $this->releaseIdempotency($claim);
+        }
 
         return new PaymentStatus(
             gateway: $this->name(),

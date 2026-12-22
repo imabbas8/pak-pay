@@ -118,7 +118,7 @@ it('refuses a duplicate refund, but allows a repeat partial refund with a new ke
     expect(PakPay::gateway('jazzcash')->refund('T123', 5000, 'refund-2')->success)->toBeTrue();
 });
 
-it('rejects a replayed JazzCash callback', function (): void {
+it('acknowledges a duplicate JazzCash callback flagged duplicate, never twice-paid', function (): void {
     $driver = PakPay::gateway('jazzcash');
     $payload = [
         'pp_ResponseCode' => '000',
@@ -130,10 +130,13 @@ it('rejects a replayed JazzCash callback', function (): void {
 
     expect($driver->verifyCallback(Request::create('/cb', 'POST', $payload))->isPaid())->toBeTrue();
 
-    $driver->verifyCallback(Request::create('/cb', 'POST', $payload));
-})->throws(SignatureVerificationException::class);
+    $duplicate = $driver->verifyCallback(Request::create('/cb', 'POST', $payload));
+    expect($duplicate->isDuplicate())->toBeTrue()
+        ->and($duplicate->duplicate)->toBeTrue()
+        ->and($duplicate->toArray()['duplicate'])->toBeTrue();
+});
 
-it('rejects a replayed EasyPaisa callback', function (): void {
+it('acknowledges a duplicate EasyPaisa callback flagged duplicate, never twice-paid', function (): void {
     $driver = PakPay::gateway('easypaisa');
     $payload = [
         'amount' => '150.00',
@@ -145,10 +148,13 @@ it('rejects a replayed EasyPaisa callback', function (): void {
 
     expect($driver->verifyCallback(Request::create('/cb', 'POST', $payload))->isPaid())->toBeTrue();
 
-    $driver->verifyCallback(Request::create('/cb', 'POST', $payload));
-})->throws(SignatureVerificationException::class);
+    $duplicate = $driver->verifyCallback(Request::create('/cb', 'POST', $payload));
+    expect($duplicate->isDuplicate())->toBeTrue()
+        ->and($duplicate->duplicate)->toBeTrue()
+        ->and($duplicate->toArray()['duplicate'])->toBeTrue();
+});
 
-it('rejects a replayed NayaPay callback', function (): void {
+it('acknowledges a duplicate NayaPay callback flagged duplicate, never twice-paid', function (): void {
     $driver = PakPay::gateway('nayapay');
     $payload = [
         'amount' => '15000',
@@ -160,8 +166,11 @@ it('rejects a replayed NayaPay callback', function (): void {
 
     expect($driver->verifyCallback(Request::create('/cb', 'POST', $payload))->isPaid())->toBeTrue();
 
-    $driver->verifyCallback(Request::create('/cb', 'POST', $payload));
-})->throws(SignatureVerificationException::class);
+    $duplicate = $driver->verifyCallback(Request::create('/cb', 'POST', $payload));
+    expect($duplicate->isDuplicate())->toBeTrue()
+        ->and($duplicate->duplicate)->toBeTrue()
+        ->and($duplicate->toArray()['duplicate'])->toBeTrue();
+});
 
 it('checks a verified result against the expected order and amount', function (): void {
     $result = new PaymentResult(

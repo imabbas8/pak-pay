@@ -208,7 +208,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
-        $this->assertCallbackNotReplayed($provided);
+        $duplicate = $this->assertCallbackNotReplayed($provided);
 
         $code = (string) ($payload['status'] ?? $payload['responseCode'] ?? '');
         $success = $code === self::SUCCESS_CODE;
@@ -223,6 +223,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
             gatewayCode: $code !== '' ? $code : null,
             message: isset($payload['desc']) ? (string) $payload['desc'] : null,
             raw: $payload,
+            duplicate: $duplicate,
         );
     }
 

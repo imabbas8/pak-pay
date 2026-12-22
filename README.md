@@ -1,6 +1,8 @@
 # PakPay
 
-![PakPay — Pakistani payment gateways for Laravel](preview-v2.5.2.png)
+![PakPay — Pakistani payment gateways for Laravel](preview-readme.png)
+
+**GitHub:** [github.com/imabbas8/pak-pay](https://github.com/imabbas8/pak-pay) · **Install:** `composer require pak-pay/pak-pay`
 
 [![Packagist Version](https://img.shields.io/packagist/v/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
 [![Packagist Downloads](https://img.shields.io/packagist/dt/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
@@ -9,7 +11,7 @@
 [![Company](https://img.shields.io/badge/Debug%20Flow-debugflow.com-0b5fff)](https://debugflow.com)
 [![PHP](https://img.shields.io/badge/PHP-8.0%20--%208.4-777BB4?logo=php&logoColor=white)](#requirements)
 [![Laravel](https://img.shields.io/badge/Laravel-8%20--%2013-FF2D20?logo=laravel&logoColor=white)](#requirements)
-[![Tests](https://img.shields.io/badge/tests-174%20passed-success)](#testing)
+[![Tests](https://img.shields.io/badge/tests-179%20passed-success)](#testing)
 [![License](https://img.shields.io/badge/license-MIT-green)](#license)
 
 A single, unified Laravel API for accepting payments through Pakistani payment gateways.
@@ -39,9 +41,10 @@ One contract for every gateway. Every driver verifies its own callback signature
 7. [Class & variable reference](#class--variable-reference) — every class, every variable
 8. [Gateway capability matrix](#gateway-capability-matrix)
 9. [Security model](#security-model)
-10. [Troubleshooting (common errors)](#troubleshooting-common-errors)
-11. [Testing](#testing)
-12. [Developer](#developer) · [Company](#company) · [Contributing](#contributing) · [License](#license)
+10. [Developer questions (FAQ)](#developer-questions-faq) — webhook signatures, duplicate IPN, refunds/void, replay, Laravel 8
+11. [Troubleshooting (common errors)](#troubleshooting-common-errors)
+12. [Testing](#testing)
+13. [Developer](#developer) · [Company](#company) · [Contributing](#contributing) · [License](#license)
 
 > **New here?** Read **[What is PakPay?](#what-is-pakpay-simple-words)** below, then
 > copy the **[full controller example](#complete-copy-paste-example-controller--routes)** — that's all you need to take your first payment.
@@ -173,6 +176,7 @@ PAKPAY_ROUTE_PREFIX=pakpay              # URL prefix for the hosted-redirect rou
 PAKPAY_REDIRECT_TTL=10                  # minutes a stashed hosted-checkout payload stays valid
 PAKPAY_IDEMPOTENCY_TTL=86400            # seconds a charge/refund claim is remembered (0 = off)
 PAKPAY_CALLBACK_REPLAY_TTL=86400        # seconds a delivered callback signature is remembered (0 = off)
+PAKPAY_CALLBACK_DUPLICATE_ACK=true      # duplicate IPN: acknowledge flagged duplicate (false = reject)
 PAKPAY_HTTP_TIMEOUT=30                  # seconds before a gateway call times out
 PAKPAY_HTTP_CONNECT_TIMEOUT=10          # seconds to establish the connection
 PAKPAY_HTTP_RETRIES=2                   # retries for read-only status inquiries
@@ -195,7 +199,8 @@ Copy the block you need into your app's `.env`. Only fill in the gateways you us
 | `PAKPAY_ROUTE_PREFIX` | `pakpay` | URL prefix for the hosted-redirect route (`/{prefix}/redirect/{token}`). |
 | `PAKPAY_REDIRECT_TTL` | `10` | Minutes a signed hosted-checkout payload stays in the cache. The token is one-time regardless. |
 | `PAKPAY_IDEMPOTENCY_TTL` | `86400` | Seconds a charge/refund idempotency claim is remembered; a repeat is refused. `0` disables. |
-| `PAKPAY_CALLBACK_REPLAY_TTL` | `86400` | Seconds a delivered callback signature is remembered; a replay is rejected. `0` disables. |
+| `PAKPAY_CALLBACK_REPLAY_TTL` | `86400` | Seconds a delivered callback signature is remembered. `0` disables. |
+| `PAKPAY_CALLBACK_DUPLICATE_ACK` | `true` | Duplicate IPN/webhook returns a result flagged `duplicate` to acknowledge with 200; `false` rejects it with `SignatureVerificationException`. |
 | **JazzCash** | | |
 | `JAZZCASH_MERCHANT_ID` | — | Merchant ID (`pp_MerchantID`). |
 | `JAZZCASH_PASSWORD` | — | Merchant password (`pp_Password`). |
@@ -214,7 +219,7 @@ Copy the block you need into your app's `.env`. Only fill in the gateways you us
 | `SAFEPAY_CLIENT_KEY` | — | Public key (safe for the browser / Smart Button). |
 | `SAFEPAY_SECRET_KEY` | — | Secret API key (server-side only). |
 | `SAFEPAY_WEBHOOK_SECRET` | — | Webhook signing secret. |
-| `SAFEPAY_WEBHOOK_DEDUP_TTL` | `86400` | Seconds a delivered webhook signature is remembered, so a re-delivery is rejected as a replay. |
+| `SAFEPAY_WEBHOOK_DEDUP_TTL` | `86400` | Seconds a delivered webhook signature is remembered, so a re-delivery is acknowledged flagged `duplicate`. |
 | `SAFEPAY_RETURN_URL` | — | Success return URL. |
 | `SAFEPAY_CANCEL_URL` | — | Cancel return URL. |
 | `SAFEPAY_CURRENCY` | `PKR` | Transaction currency. |
@@ -723,7 +728,7 @@ for the env names. Read at runtime with `config('pakpay.<key>')`:
 | EasyPaisa | ✅              | ✅ Mobile Account/OTP | No        | ❌     | ✅     | ✅ HMAC-SHA256         |
 | Safepay   | ✅              | ❌ (hosted/PCI)       | No        | ✅     | ✅     | ✅ HMAC-SHA256 webhook |
 | NayaPay   | ✅              | ❌ (needs PCI)        | No        | ❌     | ✅     | ✅ HMAC-SHA256         |
-| PayFast   | 🚧 scaffold     | 🚧                    | No        | 🚧     | 🚧     | 🚧                    |
+| PayFast   | ✅              | ❌ (hosted)           | No        | ✅ (+ void) | ✅ | ✅ IPN signature      |
 | Raast     | 🚧 scaffold     | 🚧                    | No        | 🚧     | 🚧     | 🚧                    |
 
 No raw card data ever touches your server — only hosted-redirect and
@@ -832,7 +837,7 @@ kabhi chat, git ya browser mein mat rakho; sirf `.env` mein, server par.
 
 ## Har test kya check karta hai (test documentation)
 
-Poora suite: **174 tests, 390 assertions** — PHP 8.0–8.4, Laravel 8–13
+Poora suite: **179 tests, 410 assertions** — PHP 8.0–8.4, Laravel 8–13
 matrix par CI mein chalta hai. Demo keys + `Http::fake()` use hote hain:
 koi real paisa, koi live gateway call nahi.
 
@@ -868,9 +873,9 @@ Demo keys ke sath `php examples/demo-all-gateways.php` chalaya, ye result aya:
 | Safepay | webhook `paid=yes tracker=track_demo` | SHA512 webhook verify hota hai |
 | NayaPay | callback `paid=yes amount=49999` | Signed return verify hota hai |
 | PayFast | IPN `paid=yes amount=49999 paisa` | IPN signature verify, amount paisa mein |
-| Poora suite | **174 passed, 390 assertions** | Har flow, har security check pass |
-| Laravel 8 / PHP 8.0 | **174 passed** (local reproduce karke fix kiya) | Purani Laravel par bhi sab chalta hai |
-| Laravel 12 / PHP 8.3 | **174 passed** | Nayi Laravel par bhi sab chalta hai |
+| Poora suite | **179 passed, 410 assertions** | Har flow, har security check pass |
+| Laravel 8 / PHP 8.0 | **174 passed** (pichla run, local reproduce karke fix kiya) | Purani Laravel par bhi sab chalta hai |
+| Laravel 12 / PHP 8.3 | **174 passed** (pichla run) | Nayi Laravel par bhi sab chalta hai |
 
 Matlab: har gateway ka sign/verify chal raha hai, tamper reject hota hai,
 duplicate charge rukta hai, aur koi result fake nahi banta. Asal sandbox
@@ -891,9 +896,12 @@ machine ki `.env` mein rakho.
   (EasyPaisa, NayaPay), not values alone, so field boundaries are unambiguous:
   values-only concatenation lets `{a:"x", b:"y&z"}` and `{a:"x&y", b:"z"}` hash
   identically.
-- Every signed callback is **single-use**: JazzCash, EasyPaisa and NayaPay
-  returns are recorded by signature (like Safepay webhooks) and a replayed
-  delivery is rejected (`PAKPAY_CALLBACK_REPLAY_TTL`, default 24h).
+- Every signed callback is **single-use**: JazzCash, EasyPaisa, NayaPay and
+  PayFast returns are recorded by signature (like Safepay webhooks,
+  `PAKPAY_CALLBACK_REPLAY_TTL`, default 24h). A duplicate delivery returns a
+  result flagged `duplicate` / `isDuplicate()` so you acknowledge it with 200
+  **without fulfilling twice** (no paid/failed event fires again); set
+  `PAKPAY_CALLBACK_DUPLICATE_ACK=false` for strict rejection instead.
 - Charge, refund and hosted checkout are **idempotent**: a repeat with the
   same idempotency key (or order id) is refused with
   `DuplicatePaymentException` before it can move money twice
@@ -901,9 +909,10 @@ machine ki `.env` mein rakho.
   claim so the customer can retry. The cache guard is best-effort — the
   durable protection is a unique constraint on the order in your database.
 - Safepay webhooks are replay-protected two ways: each valid signature is
-  **single-use** (recorded with an atomic `Cache::add` and rejected on
-  re-delivery, even when no timestamp header is sent), and a timestamp, when the
-  gateway sends one, must fall inside a 5-minute freshness window.
+  **single-use** (recorded with an atomic `Cache::add`; a re-delivery is
+  acknowledged flagged `duplicate`, even when no timestamp header is sent),
+  and a timestamp, when the gateway sends one, must fall inside a 5-minute
+  freshness window (a stale timestamp is always rejected).
 - For JazzCash hosted checkout the merchant password (`pp_Password`) is **not**
   rendered into the browser form by default. Only set
   `JAZZCASH_HOSTED_SEND_PASSWORD=true` if your integration genuinely requires it.
@@ -930,13 +939,144 @@ machine ki `.env` mein rakho.
 > one) mark a higher-value order as paid. The library verifies the signature; the
 > amount/order/idempotency check is the integrator's responsibility.
 
-> **Idempotent reconciliation.** Gateways re-deliver callbacks, and Safepay's
-> single-use signature check means a retry of a delivery your app failed to
-> process is rejected as a replay. So do not depend on retries: make the handler
-> idempotent (`if ($order->isUnpaid())`), and reconcile anything you may have
-> missed with `PakPay::gateway(...)->status($txnId)` on a schedule rather than
-> waiting for the gateway to try again. Lower `SAFEPAY_WEBHOOK_DEDUP_TTL` if you
-> want the retry window back sooner.
+> **Idempotent reconciliation.** Gateways re-deliver callbacks; a duplicate
+> comes back flagged `duplicate` / `isDuplicate()` — acknowledge it with 200
+> and never fulfil twice. Make the handler idempotent
+> (`if ($order->isUnpaid())`), and reconcile anything you may have missed with
+> `PakPay::gateway(...)->status($txnId)` on a schedule rather than waiting
+> for the gateway to try again.
+
+## Developer questions (FAQ)
+
+These are the questions developers actually asked about PakPay — answered
+plainly, with links to the detail above.
+
+### How is the webhook / callback signature verified?
+
+Every driver verifies its own signature **before any field is trusted**,
+using a constant-time comparison (`hash_equals`). A missing, wrong or
+tampered signature throws `SignatureVerificationException` — never fulfil
+an order when that throws.
+
+| Gateway | What is verified |
+|---------|------------------|
+| JazzCash | HMAC-SHA256 over the sorted `pp_*` fields with your Integrity Salt |
+| EasyPaisa | Return signature over `key=value` pairs (outgoing requests use AES-128-ECB `merchantHashedReq`) |
+| Safepay | Webhook HMAC over the raw request body with your webhook secret, plus replay protection (below) |
+| NayaPay | HMAC-SHA256 over the sorted non-empty fields |
+| PayFast | IPN signature, compared with `hash_equals`; the secured key never leaves your server |
+
+```php
+$result = PakPay::gateway('safepay')->verifyCallback($request); // throws if tampered
+$result->assertMatches($order->id, $order->amount_in_paisa);     // right order + amount?
+```
+
+A valid signature proves the payload is authentic — it does **not** prove
+the right amount was paid for the right order, so always reconcile with
+`assertMatches()` (or the amount/order check in [Security model](#security-model))
+before fulfilling.
+
+### Where are the integration docs?
+
+This README is the documentation — one file, start to finish:
+[install](#install) → [configuration / every env setting](#all-environment-settings-at-a-glance)
+→ [copy-paste controller example](#complete-copy-paste-example-controller--routes)
+→ [class & variable reference](#class--variable-reference) →
+[capability matrix](#gateway-capability-matrix) →
+[troubleshooting](#troubleshooting-common-errors).
+Run `php artisan pakpay:doctor` after configuring `.env` — it checks mode,
+keys, return URLs, endpoints and cache in plain words.
+
+### What happens on duplicate or out-of-order IPN / callbacks?
+
+Gateways re-deliver callbacks, and deliveries can arrive out of order.
+PakPay protects you in layers, and your handler should stay idempotent:
+
+1. **Single-use signatures:** a delivered callback/webhook signature is
+   remembered (`PAKPAY_CALLBACK_REPLAY_TTL`, Safepay:
+   `SAFEPAY_WEBHOOK_DEDUP_TTL`, both default 24h). A re-delivery returns a
+   `PaymentResult` flagged `duplicate` / `isDuplicate()` — acknowledge it
+   with 200 so the gateway stops retrying, but **never fulfil twice** and no
+   `PaymentPaid` event fires again. Prefer strict rejection? Set
+   `PAKPAY_CALLBACK_DUPLICATE_ACK=false`. Full pattern:
+   [`examples/callback-handler.php`](examples/callback-handler.php).
+2. **Idempotent money movement:** charge, refund and hosted checkout claim
+   an idempotency key, so a repeat throws `DuplicatePaymentException`
+   before it can move money twice.
+3. **Your order state is the durable guard:** keep orders `pending` until a
+   verified callback or `status()` says `paid`/`failed`; acknowledge a
+   duplicate for an already-paid order without fulfilling twice
+   (`if ($order->isUnpaid()) { ... }`), and put a unique constraint on the
+   order in your database.
+4. **Out-of-order / missed delivery:** do not depend on gateway retries.
+   Reconcile on a schedule with `PakPay::gateway(...)->status($txnId)` —
+   `status()` is the source of truth when a callback was missed, duplicated
+   or arrived before the return redirect.
+
+### Can I get the raw gateway payload for reconciliation / auditing?
+
+Yes. Every result carries the full raw payload:
+
+```php
+$result->rawPayload();              // PaymentResult — full raw gateway payload
+$result->rawValue('data.tracker');  // one value, dot notation
+$status->rawPayload();              // PaymentStatus
+$refund->rawPayload();              // RefundResult
+$result->raw;                       // property access still works
+```
+
+Store `$result->raw` with the order for reconciliation, disputes and
+auditing. (Opt-in package logging, `PAKPAY_LOGGING=true`, redacts secrets
+and personal data — your own audit log is yours to protect.)
+
+### Refunds and void — what is supported?
+
+| Gateway | Refund | Void |
+|---------|:------:|:----:|
+| JazzCash | ✅ | — |
+| EasyPaisa | ❌ throws `UnsupportedFlowException` | — |
+| Safepay | ✅ | — |
+| NayaPay | ❌ throws `UnsupportedFlowException` | — |
+| PayFast | ✅ | ✅ `PakPay::void($txnId)` |
+
+Amounts are always in **paisa**. Partial refunds are supported where the
+gateway supports refunds; give each partial refund its own idempotency key
+(`refund($txnId, 50_00, 'refund-2')`) and guard the total with
+`PakPay::assertPartialRefundAllowed($paid, $alreadyRefunded, $amount)` so
+refunds never exceed what was captured. Check support first with
+`PakPay::gateway('easypaisa')->supports('refund')`. Unsupported flows throw
+— PakPay never fakes a refund result.
+
+### How does replay protection work?
+
+- Every signed callback is **single-use**: JazzCash, EasyPaisa, NayaPay and
+  PayFast returns are recorded by signature
+  (`PAKPAY_CALLBACK_REPLAY_TTL`, default 24h; `0` disables). A duplicate
+  delivery is acknowledged flagged `duplicate` (gateway stops retrying,
+  handler must not fulfil twice); `PAKPAY_CALLBACK_DUPLICATE_ACK=false`
+  rejects it instead.
+- Safepay webhooks are protected two ways: each valid signature is recorded
+  atomically (`Cache::add`) with the same duplicate acknowledgement, and a
+  timestamp header, when sent, must fall inside a 5-minute freshness window
+  (stale timestamps are always rejected).
+- Hosted-redirect payloads sit behind a **one-time token**
+  (`PAKPAY_REDIRECT_TTL`, default 10 min) that is consumed once, so a
+  redirect URL cannot be replayed.
+- Make the handler idempotent anyway (order-state guard + unique
+  constraint), use a **persistent cache store** — `array`/`null` cache forgets
+  between requests and silently disables these guards (`pakpay:doctor` warns
+  about it) — and reconcile missed deliveries with `status()`.
+
+### Does it really support Laravel 8?
+
+Yes — **Laravel 8 → 13 on PHP 8.0 → 8.4**. The package source deliberately
+avoids PHP 8.1-only syntax (native `enum`, `readonly` properties), so it
+installs cleanly on PHP 8.0 / Laravel 8; `$result->state` is a plain string
+constant (`PaymentState::PAID === 'paid'`). CI runs the full
+PHP 8.0–8.4 × Laravel 8–13 matrix, and the suite is **179 tests**.
+On Laravel 13, Guzzle 8 is allowed (`guzzlehttp/guzzle ^7.2 || ^8.0`) —
+that fix shipped in v2.5.2 after real Safepay sandbox testing.
+
 
 ## Troubleshooting (common errors)
 
@@ -975,7 +1115,7 @@ composer install        # installs dev deps (Pest, Testbench)
 composer test           # or: vendor/bin/pest
 ```
 
-Expected result: **174 passing tests (390 assertions)** — all green. ✅
+Expected result: **179 passing tests (410 assertions)** — all green. ✅
 
 > **Note on the dev toolchain.** The package *runtime* supports PHP `^8.0`, but
 > the *test* dependencies do not all go that low: Pest 3 / Testbench 11 need PHP
@@ -1016,7 +1156,7 @@ tampered one** (amount changed after signing).
 | EasyPaisa flows + unsupported refund | `tests/Feature/EasyPaisaDriverTest.php` |
 | Safepay: order init, **401 token regen**, smart button, webhook, replay | `tests/Feature/SafepayDriverTest.php` |
 | NayaPay: hosted checkout, unsupported charge, status | `tests/Feature/NayaPayDriverTest.php` |
-| PayFast/Raast scaffolds throw `UnsupportedFlowException` | `tests/Feature/ScaffoldDriverTest.php` |
+| PayFast checkout/status/refund/void/IPN + Raast scaffold throws `UnsupportedFlowException` | `tests/Feature/ScaffoldDriverTest.php` |
 | Manager/factory resolution | `tests/Feature/ManagerTest.php` |
 | One-time redirect token (no replay) | `tests/Feature/RedirectRouteTest.php` |
 | Redirect payload TTL + no-store headers | `tests/Feature/RedirectTtlTest.php` |
@@ -1197,7 +1337,7 @@ sandbox account, keys kept only in the local `.env`:
 JazzCash and EasyPaisa sandbox portals were not issuing keys at test time;
 their keys come from merchant/developer onboarding. Until those arrive,
 JazzCash, EasyPaisa, NayaPay and PayFast are verified with demo keys and
-the test suite (174 tests), and Safepay is verified on a real sandbox
+the test suite (179 tests), and Safepay is verified on a real sandbox
 account.
 ## PakPay v2.5.2 — user guide
 

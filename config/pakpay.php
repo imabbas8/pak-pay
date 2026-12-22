@@ -100,6 +100,13 @@ return [
 
     'callback_replay_ttl' => (int) env('PAKPAY_CALLBACK_REPLAY_TTL', 86400),
 
+    // Gateways re-deliver IPN/webhooks until they get a 200. When true
+    // (default) a duplicate delivery returns a PaymentResult flagged
+    // duplicate=true / isDuplicate() so your handler can acknowledge it
+    // WITHOUT fulfilling twice, and no paid/failed event fires again.
+    // Set false for strict rejection (SignatureVerificationException).
+    'callback_duplicate_ack' => env('PAKPAY_CALLBACK_DUPLICATE_ACK', true),
+
     /*
     |--------------------------------------------------------------------------
     | HTTP Timeouts + Retries

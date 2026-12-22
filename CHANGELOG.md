@@ -4,6 +4,34 @@ All notable changes to `pak-pay/pak-pay` are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Developer-comment fixes — the questions asked on the v2.5.2 post, fixed in
+code, not only answered:
+
+### Changed
+- Duplicate IPN/webhook delivery is now acknowledged instead of thrown:
+  `verifyCallback()` returns the result flagged `duplicate` /
+  `isDuplicate()` so the handler can return 200 (gateway stops retrying)
+  without fulfilling twice, and `PaymentPaid`/`PaymentFailed` do not fire
+  again. Set `PAKPAY_CALLBACK_DUPLICATE_ACK=false` for the old strict
+  rejection. A stale Safepay timestamp is still always rejected.
+- PayFast `void()` is idempotent like refund: a duplicate void is refused
+  with `DuplicatePaymentException` (optional idempotency key supported).
+- `pakpay:doctor` now also checks PayFast keys, warns when the cache store
+  (`array`/`null`) would silently disable replay/idempotency guards, and
+  reports PHP/Laravel versions plus the replay/duplicate settings.
+
+### Added
+- `rawPayload()` and `rawValue('data.tracker')` on `PaymentResult`,
+  `PaymentStatus` and `RefundResult` for reconciliation/auditing.
+- `examples/callback-handler.php` — copy-paste IPN handler: signature,
+  duplicate acknowledgement, raw-payload audit log, order/amount guard,
+  refund/void notes.
+- Facade docblock now lists `void()`, `paymentLink()` and `reconcile()`;
+  manager `refund()`/`void()` stay compatible with custom drivers that
+  implement only the contract signature.
+
 ## [2.5.0] - 2026-12-21
 
 Batch 3 (API + developer experience), Batch 4 (tests/quality), documented

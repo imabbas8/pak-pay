@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PakPay\PakPay\DTOs;
 
 use DateTimeImmutable;
+use Illuminate\Support\Arr;
 use JsonSerializable;
 
 /**
@@ -35,6 +36,18 @@ final class RefundResult implements JsonSerializable
         private ?DateTimeImmutable $createdAt = null,
     ) {
         $this->createdAt = $createdAt ?? new DateTimeImmutable();
+    }
+
+    /** @return array<string, mixed> The full raw gateway payload, for reconciliation/auditing. */
+    public function rawPayload(): array
+    {
+        return $this->raw;
+    }
+
+    /** One value from the raw payload, dot notation: rawValue('data.state'). */
+    public function rawValue(string $key, mixed $default = null): mixed
+    {
+        return Arr::get($this->raw, $key, $default);
     }
 
     /**

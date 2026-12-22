@@ -30,6 +30,7 @@ final class DoctorCommand extends Command
             'easypaisa' => ['store_id', 'account_num', 'hash_key', 'return_url'],
             'safepay' => ['client_key', 'secret_key', 'webhook_secret'],
             'nayapay' => ['merchant_id', 'api_key', 'hash_key', 'return_url'],
+            'payfast' => ['merchant_id', 'merchant_name', 'secured_key', 'return_url'],
         ];
         foreach ($required as $gateway => $keys) {
             foreach ($keys as $key) {
@@ -55,6 +56,20 @@ final class DoctorCommand extends Command
                 }
             }
         }
+        $this->info('PHP: ' . PHP_VERSION . ' · Laravel: ' . app()->version()
+            . ' (PakPay supports PHP 8.0-8.4, Laravel 8-13)');
+        $store = (string) config('cache.default', '');
+        if (in_array($store, ['array', 'null'], true)) {
+            // Array/null cache forgets between requests: replay + idempotency
+            // guards would silently do nothing in production.
+            $this->warn("Cache store [{$store}] forgets between requests — callback replay and idempotency guards need a persistent store (file, redis, memcached, database).");
+            if ($mode === 'production') {
+                $problems++;
+            }
+        }
+        $replayTtl = (int) config('pakpay.callback_replay_ttl', 86400);
+        $this->info('Callback replay window: ' . ($replayTtl > 0 ? $replayTtl . 's' : 'OFF')
+            . ' · duplicate IPN: ' . (config('pakpay.callback_duplicate_ack', true) ? 'acknowledged flagged duplicate' : 'rejected'));
         try {
             Cache::put('pakpay:doctor', 'ok', 10);
             $ok = Cache::pull('pakpay:doctor') === 'ok';

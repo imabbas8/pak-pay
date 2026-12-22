@@ -356,6 +356,13 @@ class PakPayManager extends Manager
     /** Fire paid/failed events and (opt-in) log a redacted result. */
     private function announce(PaymentResult $result): void
     {
+        // A duplicate IPN/webhook delivery must never fire paid/failed again.
+        if ($result->isDuplicate()) {
+            $this->logResult('payment.duplicate', $result->toArray(), $result->orderId ?? $result->transactionId);
+
+            return;
+        }
+
         if ($result->isPaid()) {
             Event::dispatch(new PaymentPaid($result));
         } elseif ($result->state === 'failed' || $result->state === 'cancelled') {
@@ -409,7 +416,11 @@ class PakPayManager extends Manager
      */
     public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
-        $result = $this->gateway()->refund($txnId, $amount, $idempotencyKey);
+        $driver = $this->gateway();
+        // Custom drivers may implement only the contract's refund($txnId, $amount).
+        $result = (new \ReflectionMethod($driver, 'refund'))->getNumberOfParameters() >= 3
+            ? $driver->refund($txnId, $amount, $idempotencyKey)
+            : $driver->refund($txnId, $amount);
 
         if ($result->success) {
             Event::dispatch(new PaymentRefunded($result));
@@ -473,7 +484,7 @@ class PakPayManager extends Manager
     }
 
     /** Void an authorized, uncaptured transaction where the gateway supports it. */
-    public function void(string $txnId): PaymentStatus
+    public function void(string $txnId, ?string $idempotencyKey = null): PaymentStatus
     {
         $driver = $this->gateway();
 
@@ -481,7 +492,9 @@ class PakPayManager extends Manager
             throw UnsupportedFlowException::make('pakpay', 'void');
         }
 
-        return $driver->void($txnId);
+        return (new \ReflectionMethod($driver, 'void'))->getNumberOfParameters() >= 2
+            ? $driver->void($txnId, $idempotencyKey)
+            : $driver->void($txnId);
     }
 
     /**

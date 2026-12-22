@@ -28,6 +28,9 @@ use Illuminate\Support\Facades\Facade;
  * @method static RefundResult refund(string $txnId, int $amount, string|null $idempotencyKey = null)
  * @method static int remainingRefundable(int $paidAmount, int $alreadyRefunded)
  * @method static void assertPartialRefundAllowed(int $paidAmount, int $alreadyRefunded, int $refundAmount)
+ * @method static PaymentStatus void(string $txnId, string|null $idempotencyKey = null)
+ * @method static array paymentLink(PaymentRequest $request)
+ * @method static array reconcile(iterable $results)
  * @method static PaymentStatus status(string $txnId)
  *
  * @see PakPayManager

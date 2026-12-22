@@ -229,7 +229,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
-        $this->assertCallbackNotReplayed($provided);
+        $duplicate = $this->assertCallbackNotReplayed($provided);
 
         $code = (string) ($payload['pp_ResponseCode'] ?? '');
         $success = $code === self::SUCCESS_CODE;
@@ -244,6 +244,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
             gatewayCode: $code !== '' ? $code : null,
             message: isset($payload['pp_ResponseMessage']) ? (string) $payload['pp_ResponseMessage'] : null,
             raw: $payload,
+            duplicate: $duplicate,
         );
     }
 

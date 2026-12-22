@@ -57,7 +57,9 @@ interface GatewayDriver
      * @param Request $request The inbound HTTP request from the gateway.
      * @return PaymentResult
      *
-     * @throws SignatureVerificationException If the signature is missing, invalid, or replayed.
+     * @throws SignatureVerificationException If the signature is missing or invalid
+     *                                        (a duplicate delivery is flagged on the
+     *                                        result instead, unless strict ack-off is set).
      * @throws GatewayException               On malformed payloads.
      */
     public function verifyCallback(Request $request): PaymentResult;

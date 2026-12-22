@@ -341,31 +341,38 @@ abstract class AbstractGatewayDriver implements GatewayDriver
     }
 
     /**
-     * Reject a signed callback that was already delivered once.
+     * Record a signed callback signature; report whether it is a duplicate.
      *
      * A valid signature is unique per payload, so recording it makes every
-     * callback single-use: a captured-and-resent return is rejected even
-     * though its signature is genuine. The trade-off is the same as the
-     * Safepay webhook guard — a genuine gateway retry of a delivery your
-     * app failed to process is also rejected while the signature is
-     * remembered, so handle callbacks idempotently and reconcile with
-     * status(). Set pakpay.callback_replay_ttl to 0 to disable.
+     * callback single-use. Gateways re-deliver IPN/webhooks until they get a
+     * 200, so by default a re-delivery is NOT thrown: it returns true and the
+     * driver flags PaymentResult::$duplicate, letting your handler
+     * acknowledge (200) without fulfilling twice. Set
+     * pakpay.callback_duplicate_ack to false to restore strict rejection
+     * (SignatureVerificationException) instead.
      *
-     * @throws SignatureVerificationException On a replayed callback.
+     * @return bool True when this signature was already delivered once.
+     * @throws SignatureVerificationException On a duplicate when ack is off.
      */
-    protected function assertCallbackNotReplayed(string $signature): void
+    protected function assertCallbackNotReplayed(string $signature): bool
     {
         $ttl = (int) config('pakpay.callback_replay_ttl', 86400);
 
         if ($ttl <= 0) {
-            return;
+            return false;
         }
 
         $key = 'pakpay:callback:' . $this->name() . ':' . hash('sha256', $signature);
 
-        if (! Cache::add($key, true, now()->addSeconds($ttl))) {
+        if (Cache::add($key, true, now()->addSeconds($ttl))) {
+            return false;
+        }
+
+        if (! config('pakpay.callback_duplicate_ack', true)) {
             throw SignatureVerificationException::replayDetected($this->name());
         }
+
+        return true;
     }
 
     /**
