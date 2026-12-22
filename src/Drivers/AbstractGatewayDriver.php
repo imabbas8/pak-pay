@@ -72,13 +72,15 @@ abstract class AbstractGatewayDriver implements GatewayDriver
     /**
      * Capabilities this gateway supports, e.g. ['checkout', 'charge', 'refund'].
      * Drivers override with their real list; check with supports() instead of
-     * catching UnsupportedFlowException.
+     * catching UnsupportedFlowException. The base driver supports nothing,
+     * because every flow it provides throws UnsupportedFlowException, so a
+     * scaffold or custom driver must declare only the flows it implements.
      *
      * @return list<string>
      */
     public function capabilities(): array
     {
-        return ['verifyCallback', 'status'];
+        return [];
     }
 
     public function supports(string $capability): bool
@@ -604,7 +606,8 @@ abstract class AbstractGatewayDriver implements GatewayDriver
             throw GatewayException::fromResponse(
                 $this->name(),
                 'Unexpected non-JSON response from gateway.',
-                $status !== null ? (string) $status : null
+                $status !== null ? (string) $status : null,
+                httpStatus: $status
             );
         }
 
@@ -632,7 +635,8 @@ abstract class AbstractGatewayDriver implements GatewayDriver
             throw GatewayException::fromResponse(
                 $this->name(),
                 $message,
-                $response->status() === 429 ? 'rate_limited' : (string) $response->status()
+                $response->status() === 429 ? 'rate_limited' : (string) $response->status(),
+                httpStatus: $response->status()
             );
         }
 

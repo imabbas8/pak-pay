@@ -30,7 +30,13 @@ class PakPayException extends Exception
         return $this->gatewayName;
     }
 
-    /** Machine-readable error code (gateway code, network_error, rate_limited...). */
+    /**
+     * Machine-readable error code: a stable PakPay code (for example
+     * signature_mismatch, unsupported_flow, duplicate_payment,
+     * payment_mismatch, missing_config, network_error, rate_limited) or
+     * the gateway response code for a gateway error. Null only when no
+     * code is known.
+     */
     public function errorCode(): ?string
     {
         return $this->errorCode;

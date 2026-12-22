@@ -292,7 +292,7 @@ class PakPayManager extends Manager
         $driver = $this->gateway();
 
         if (! method_exists($driver, 'smartButtonData')) {
-            throw UnsupportedFlowException::make('pakpay', 'smartButtonData');
+            throw $this->unsupportedFlow($driver, 'smartButtonData');
         }
 
         return $driver->smartButtonData($request);
@@ -304,10 +304,22 @@ class PakPayManager extends Manager
         $driver = $this->gateway();
 
         if (! method_exists($driver, 'checkoutForm')) {
-            throw UnsupportedFlowException::make('pakpay', 'checkoutForm');
+            throw $this->unsupportedFlow($driver, 'checkoutForm');
         }
 
         return $driver->checkoutForm($request);
+    }
+
+    /**
+     * Build an unsupported-flow error naming the gateway that was asked,
+     * so gateway() and flow() on the exception are useful for logging.
+     * Drivers that predate name() on the contract fall back to "pakpay".
+     */
+    private function unsupportedFlow(GatewayDriver $driver, string $flow): UnsupportedFlowException
+    {
+        $gateway = method_exists($driver, 'name') ? $driver->name() : 'pakpay';
+
+        return UnsupportedFlowException::make($gateway, $flow);
     }
 
     /**
@@ -489,7 +501,7 @@ class PakPayManager extends Manager
         $driver = $this->gateway();
 
         if (! method_exists($driver, 'void')) {
-            throw UnsupportedFlowException::make('pakpay', 'void');
+            throw $this->unsupportedFlow($driver, 'void');
         }
 
         return (new \ReflectionMethod($driver, 'void'))->getNumberOfParameters() >= 2

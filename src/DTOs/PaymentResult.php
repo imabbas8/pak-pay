@@ -101,7 +101,7 @@ final class PaymentResult implements JsonSerializable
     public function assertMatches(string $orderId, int $amount): self
     {
         if (! $this->matches($orderId, $amount)) {
-            throw PaymentMismatchException::make($orderId, $this->orderId, $amount, $this->amount);
+            throw PaymentMismatchException::make($orderId, $this->orderId, $amount, $this->amount, $this->gateway);
         }
 
         return $this;

@@ -28,19 +28,37 @@ class GatewayException extends PakPayException
     /**
      * Create an exception describing a gateway error response.
      *
+     * The gateway response code and the HTTP status are separate fields:
+     * pass $httpStatus explicitly when the error came from an HTTP response
+     * whose code is not the status itself (for example errorCode
+     * "rate_limited" with httpStatus 429). For backward compatibility, when
+     * no $httpStatus is given and $code is a plausible HTTP status (three
+     * digits, 100 to 599), it is also reported as the HTTP status, because
+     * existing callers pass the status as the code. A gateway code such as
+     * "0014" or "000" is never reported as an HTTP status.
+     *
      * @param string $gateway The gateway key.
      * @param string $message The human-readable error message.
      * @param string|null $code The gateway-specific response code, if any.
+     * @param int|null $httpStatus The HTTP status, when known.
      */
-    public static function fromResponse(string $gateway, string $message, ?string $code = null): self
-    {
+    public static function fromResponse(
+        string $gateway,
+        string $message,
+        ?string $code = null,
+        ?int $httpStatus = null
+    ): self {
         $suffix = $code !== null ? " (code: {$code})" : '';
+
+        if ($httpStatus === null && $code !== null && preg_match('/^[1-5][0-9][0-9]$/', $code) === 1) {
+            $httpStatus = (int) $code;
+        }
 
         return new self(
             "[{$gateway}] {$message}{$suffix}",
             gatewayName: $gateway,
             errorCode: $code,
-            httpStatus: $code !== null && ctype_digit($code) ? (int) $code : null,
+            httpStatus: $httpStatus,
         );
     }
 }

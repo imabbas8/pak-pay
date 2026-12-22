@@ -704,7 +704,22 @@ You reach these via `PakPay::gateway('name')->method(...)`.
 | `PakPayException` | Base class — catch this to handle any PakPay error. |
 | `SignatureVerificationException` | A callback/webhook signature is missing, wrong, or replayed. **Never trust the payload when this throws.** |
 | `UnsupportedFlowException` | The gateway does not support that flow (e.g. Safepay `charge()`). |
+| `DuplicatePaymentException` | The same charge, refund or checkout was submitted again with an idempotency key or order id that was already claimed. |
+| `PaymentMismatchException` | A verified callback does not match the expected order id or amount. Do not fulfil the order. |
+| `ValidationException` | Invalid input detected before any gateway call. |
 | `GatewayException` | Config missing or the gateway returned an error. |
+
+Every PakPay exception carries structured fields, so handlers do not need to
+parse messages: `gateway()` is the gateway key when known, `errorCode()` is a
+stable machine-readable code (for example `signature_mismatch`,
+`signature_missing`, `signature_replay`, `unsupported_flow`,
+`duplicate_payment`, `payment_mismatch`, `validation_error`,
+`missing_config`, `network_error`, `rate_limited`, or the gateway response
+code), and `httpStatus()` is the HTTP status when the error came from an HTTP
+response. `UnsupportedFlowException::flow()`,
+`DuplicatePaymentException::action()` and the
+`PaymentMismatchException` expected/actual order id and amount accessors
+carry the specifics of those failures.
 
 ### Config keys (`config/pakpay.php`)
 
