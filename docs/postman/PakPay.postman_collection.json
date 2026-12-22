@@ -1,0 +1,352 @@
+{
+  "info": {
+    "description": "PakPay is a Laravel package, not a hosted API. These requests target the routes inside the merchant's own Laravel app: the package redirect route, and the callback routes registered with PakPay::callbackRoute(). All values are demo values. Signature fields are placeholders and will not verify. Never put real merchant keys, salts, passwords or customer data in Postman or in an issue. Raast has no callback route yet, it is a scaffold.",
+    "name": "PakPay merchant app routes",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "item": [
+        {
+          "name": "GET payment redirect page",
+          "request": {
+            "description": "Registered by the package, prefix configurable with pakpay.route config. Returns an HTML page whose form auto-POSTs to the gateway. 204 for prefetch, 410 when the token is missing, expired or already used, 429 when rate limited.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pakpay",
+                "redirect",
+                "{{redirect_token}}"
+              ],
+              "raw": "{{base_url}}/pakpay/redirect/{{redirect_token}}"
+            }
+          },
+          "response": []
+        }
+      ],
+      "name": "Redirect"
+    },
+    {
+      "description": "There is no payment link HTTP endpoint in the package. Server side, PakPay::paymentLink($request) starts hosted checkout and returns url, transaction_id, gateway and order_id. The merchant shares the url with the customer, who opens it with a GET. Depending on the gateway the URL is the redirect route or the gateway hosted checkout URL. The gateway then calls the matching callback route.",
+      "item": [
+        {
+          "name": "GET payment link URL (customer)",
+          "request": {
+            "description": "What the customer opens. The saved example response shows the array PakPay::paymentLink() returns in PHP, it is not an HTTP response from the package.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{payment_link_url}}"
+              ],
+              "raw": "{{payment_link_url}}"
+            }
+          },
+          "response": [
+            {
+              "body": "{\n  \"url\": \"https://shop.example.test/pakpay/redirect/demo-one-time-token\",\n  \"transaction_id\": \"DEMO-TXN-1\",\n  \"gateway\": \"jazzcash\",\n  \"order_id\": \"DEMO-ORDER-1\"\n}",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "name": "paymentLink() return value (PHP, demo)",
+              "originalRequest": {
+                "header": [],
+                "method": "GET",
+                "url": {
+                  "host": [
+                    "{{payment_link_url}}"
+                  ],
+                  "raw": "{{payment_link_url}}"
+                }
+              },
+              "status": "OK"
+            }
+          ]
+        }
+      ],
+      "name": "Payment link flow"
+    },
+    {
+      "description": "Each route exists only when the merchant registers it with PakPay::callbackRoute('gateway', $handler). The handler returns the app's own response, so status codes and bodies are defined by the merchant app. Signature values here are placeholders and will not verify.",
+      "item": [
+        {
+          "name": "POST JazzCash callback",
+          "request": {
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "description": "000 means paid.",
+                  "key": "pp_ResponseCode",
+                  "value": "000"
+                },
+                {
+                  "key": "pp_ResponseMessage",
+                  "value": "Demo success message"
+                },
+                {
+                  "key": "pp_TxnRefNo",
+                  "value": "DEMO-TXN-1"
+                },
+                {
+                  "description": "Merchant order id.",
+                  "key": "pp_BillReference",
+                  "value": "DEMO-ORDER-1"
+                },
+                {
+                  "description": "Amount in paisa.",
+                  "key": "pp_Amount",
+                  "value": "15000"
+                },
+                {
+                  "description": "PLACEHOLDER signature. Never share a real one.",
+                  "key": "pp_SecureHash",
+                  "value": "PLACEHOLDER_SIGNATURE_DO_NOT_USE"
+                }
+              ]
+            },
+            "description": "PakPay verifies pp_SecureHash with hash_equals() before any field is trusted.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pakpay",
+                "callback",
+                "jazzcash"
+              ],
+              "raw": "{{base_url}}/pakpay/callback/jazzcash"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST EasyPaisa callback",
+          "request": {
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "description": "0000 means paid. responseCode is also accepted.",
+                  "key": "status",
+                  "value": "0000"
+                },
+                {
+                  "key": "transactionId",
+                  "value": "DEMO-TXN-1"
+                },
+                {
+                  "description": "Merchant order id.",
+                  "key": "orderRefNum",
+                  "value": "DEMO-ORDER-1"
+                },
+                {
+                  "description": "Decimal amount in rupees.",
+                  "key": "amount",
+                  "value": "150.00"
+                },
+                {
+                  "key": "desc",
+                  "value": "Demo success message"
+                },
+                {
+                  "description": "PLACEHOLDER signature. Never share a real one.",
+                  "key": "signature",
+                  "value": "PLACEHOLDER_SIGNATURE_DO_NOT_USE"
+                }
+              ]
+            },
+            "description": "PakPay verifies signature with hash_equals() before any field is trusted.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pakpay",
+                "callback",
+                "easypaisa"
+              ],
+              "raw": "{{base_url}}/pakpay/callback/easypaisa"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST Safepay webhook",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"type\": \"payment.succeeded\",\n  \"data\": {\n    \"tracker\": \"track_demo\",\n    \"order_id\": \"DEMO-ORDER-1\",\n    \"amount\": 15000,\n    \"success\": true,\n    \"message\": \"Demo success message\"\n  }\n}"
+            },
+            "description": "Safepay sends JSON and signs the raw body. Amount is in paisa. PakPay verifies X-SFPY-Signature with hash_equals() before any field is trusted.",
+            "header": [
+              {
+                "description": "PLACEHOLDER signature over the raw body. Never share a real one.",
+                "key": "X-SFPY-Signature",
+                "value": "PLACEHOLDER_SIGNATURE_DO_NOT_USE"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pakpay",
+                "callback",
+                "safepay"
+              ],
+              "raw": "{{base_url}}/pakpay/callback/safepay"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST NayaPay callback",
+          "request": {
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "description": "Common state vocabulary. transaction_status is also accepted.",
+                  "key": "status",
+                  "value": "paid"
+                },
+                {
+                  "key": "transaction_id",
+                  "value": "DEMO-TXN-1"
+                },
+                {
+                  "description": "Merchant order id.",
+                  "key": "order_id",
+                  "value": "DEMO-ORDER-1"
+                },
+                {
+                  "description": "Amount in paisa.",
+                  "key": "amount",
+                  "value": "15000"
+                },
+                {
+                  "key": "message",
+                  "value": "Demo success message"
+                },
+                {
+                  "description": "PLACEHOLDER signature. Never share a real one.",
+                  "key": "signature",
+                  "value": "PLACEHOLDER_SIGNATURE_DO_NOT_USE"
+                }
+              ]
+            },
+            "description": "PakPay verifies signature with hash_equals() before any field is trusted.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pakpay",
+                "callback",
+                "nayapay"
+              ],
+              "raw": "{{base_url}}/pakpay/callback/nayapay"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST PayFast IPN callback",
+          "request": {
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "description": "00 and 79 mean paid. status_code and PROCCODE are also accepted.",
+                  "key": "code",
+                  "value": "00"
+                },
+                {
+                  "description": "Merchant order id. basket_id is also accepted.",
+                  "key": "BASKET_ID",
+                  "value": "DEMO-ORDER-1"
+                },
+                {
+                  "description": "Decimal amount in rupees. txnamt is also accepted.",
+                  "key": "TXNAMT",
+                  "value": "150.00"
+                },
+                {
+                  "key": "transaction_id",
+                  "value": "DEMO-TXN-1"
+                },
+                {
+                  "key": "message",
+                  "value": "Demo success message"
+                },
+                {
+                  "description": "PLACEHOLDER signature. The X-PayFast-Signature header is also accepted. Never share a real one.",
+                  "key": "SIGNATURE",
+                  "value": "PLACEHOLDER_SIGNATURE_DO_NOT_USE"
+                }
+              ]
+            },
+            "description": "PakPay verifies SIGNATURE with hash_equals() before any field is trusted.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pakpay",
+                "callback",
+                "payfast"
+              ],
+              "raw": "{{base_url}}/pakpay/callback/payfast"
+            }
+          },
+          "response": []
+        }
+      ],
+      "name": "Callbacks"
+    }
+  ],
+  "variable": [
+    {
+      "description": "Demo merchant app URL. Replace with your own app URL.",
+      "key": "base_url",
+      "value": "https://shop.example.test"
+    },
+    {
+      "description": "One-time token created during checkout. Demo value only.",
+      "key": "redirect_token",
+      "value": "demo-one-time-token"
+    },
+    {
+      "description": "Demo payment link URL. In a real app this comes from PakPay::paymentLink() on the server.",
+      "key": "payment_link_url",
+      "value": "https://shop.example.test/pakpay/redirect/demo-one-time-token"
+    }
+  ]
+}

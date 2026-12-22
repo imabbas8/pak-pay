@@ -1,0 +1,421 @@
+openapi: 3.0.3
+info:
+  title: PakPay merchant app routes
+  version: 1.0.0
+  description: |
+    PakPay is a Laravel package, not a hosted API. This document describes
+    the HTTP routes that exist inside the merchant's own Laravel app after
+    installing the package, so gateway callbacks and the hosted checkout
+    redirect can be inspected and replayed in tools such as Postman.
+
+    Routes covered:
+
+    * `GET /pakpay/redirect/{token}` is registered by the package. The
+      prefix and middleware are configurable with `pakpay.route` config,
+      so your app may use a different prefix.
+    * `POST /pakpay/callback/{gateway}` exists only when the merchant
+      registers it with `PakPay::callbackRoute('jazzcash', $handler)` or
+      the equivalent for another gateway. A custom URI can be passed as
+      the third argument. The handler receives the verified
+      `PaymentResult` and returns the app's own response, so callback
+      response bodies and status codes are defined by the merchant app.
+      The `200` and `400` examples here follow the pattern in
+      `examples/callback-handler.php`.
+    * Raast has no callback route yet. It is a scaffold and every flow
+      throws `UnsupportedFlowException`.
+
+    Payment link flow: there is no payment link HTTP endpoint in the
+    package. Server side, `PakPay::paymentLink($request)` starts hosted
+    checkout and returns an array with `url`, `transaction_id`, `gateway`
+    and `order_id` (see the `PaymentLink` schema). The merchant shares
+    that `url` with the customer, for example by WhatsApp or email. The
+    customer opens it with a plain `GET`. Depending on the gateway, the
+    URL is either the redirect route below, which renders a
+    self-submitting form that POSTs to the gateway, or the gateway's own
+    hosted checkout URL. The gateway then calls the matching callback
+    route when the payment finishes.
+
+    All example values are demo values. Signature fields are placeholders
+    and will not verify. Never put real merchant keys, salts, passwords
+    or customer data in this file, in Postman, or in an issue.
+servers:
+  - url: https://shop.example.test
+    description: Demo merchant app. Replace with your own app URL.
+tags:
+  - name: Redirect
+    description: Hosted checkout redirect page registered by the package.
+  - name: Callbacks
+    description: Gateway callback routes registered with callbackRoute().
+paths:
+  /pakpay/redirect/{token}:
+    get:
+      tags:
+        - Redirect
+      summary: Render the self-submitting hosted checkout form
+      description: |
+        Pulls the signed checkout payload stashed under the one-time token
+        and returns an HTML page whose form auto-POSTs the customer to the
+        gateway. The message and continue button stay visible if the
+        inline script is blocked. Responses carry `Cache-Control: no-store`,
+        `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`.
+        Prefetch and link-scanner requests return `204` and do not burn
+        the token. A payment link URL may point at this route.
+      operationId: pakpayRedirect
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: One-time token created during checkout. Demo value only.
+          schema:
+            type: string
+          example: demo-one-time-token
+      responses:
+        '200':
+          description: HTML page with the self-submitting payment form.
+          content:
+            text/html:
+              schema:
+                type: string
+              example: '<!DOCTYPE html><html lang="en"><head><title>Redirecting to payment</title></head><body>Demo page. The real page contains a form that POSTs to the gateway.</body></html>'
+        '204':
+          description: Prefetch or link-scanner request. The token is kept for the customer.
+        '410':
+          description: Token missing, expired or already used. The payload is never replayed.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: This payment redirect has expired. Please restart your checkout.
+        '429':
+          description: Rate limited. The route is throttled by pakpay.route.rate_limit, default 30 requests per minute.
+  /pakpay/callback/jazzcash:
+    post:
+      tags:
+        - Callbacks
+      summary: JazzCash callback
+      description: |
+        Registered with `PakPay::callbackRoute('jazzcash', $handler)`.
+        PakPay verifies `pp_SecureHash` with `hash_equals()` before any
+        field is trusted. Amounts are in paisa. The signature example is a
+        placeholder and will not verify.
+      operationId: jazzcashCallback
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - pp_SecureHash
+              properties:
+                pp_ResponseCode:
+                  type: string
+                  description: Gateway response code. 000 means paid.
+                  example: '000'
+                pp_ResponseMessage:
+                  type: string
+                  example: Demo success message
+                pp_TxnRefNo:
+                  type: string
+                  description: JazzCash transaction reference.
+                  example: DEMO-TXN-1
+                pp_BillReference:
+                  type: string
+                  description: Merchant order id.
+                  example: DEMO-ORDER-1
+                pp_Amount:
+                  type: string
+                  description: Amount in paisa, as a string.
+                  example: '15000'
+                pp_SecureHash:
+                  type: string
+                  description: PLACEHOLDER signature. A real value is computed by JazzCash with the merchant integrity salt. Never share a real one.
+                  example: PLACEHOLDER_SIGNATURE_DO_NOT_USE
+            example:
+              pp_ResponseCode: '000'
+              pp_ResponseMessage: Demo success message
+              pp_TxnRefNo: DEMO-TXN-1
+              pp_BillReference: DEMO-ORDER-1
+              pp_Amount: '15000'
+              pp_SecureHash: PLACEHOLDER_SIGNATURE_DO_NOT_USE
+      responses:
+        '200':
+          $ref: '#/components/responses/CallbackAcknowledged'
+        '400':
+          $ref: '#/components/responses/SignatureRejected'
+  /pakpay/callback/easypaisa:
+    post:
+      tags:
+        - Callbacks
+      summary: EasyPaisa callback
+      description: |
+        Registered with `PakPay::callbackRoute('easypaisa', $handler)`.
+        PakPay verifies `signature` with `hash_equals()` before any field
+        is trusted. The amount is a decimal rupee string. The signature
+        example is a placeholder and will not verify.
+      operationId: easypaisaCallback
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - signature
+              properties:
+                status:
+                  type: string
+                  description: Gateway status code. 0000 means paid. responseCode is also accepted.
+                  example: '0000'
+                transactionId:
+                  type: string
+                  example: DEMO-TXN-1
+                orderRefNum:
+                  type: string
+                  description: Merchant order id.
+                  example: DEMO-ORDER-1
+                amount:
+                  type: string
+                  description: Decimal amount in rupees.
+                  example: '150.00'
+                desc:
+                  type: string
+                  example: Demo success message
+                signature:
+                  type: string
+                  description: PLACEHOLDER signature. A real value is computed by EasyPaisa with the merchant hash key. Never share a real one.
+                  example: PLACEHOLDER_SIGNATURE_DO_NOT_USE
+            example:
+              status: '0000'
+              transactionId: DEMO-TXN-1
+              orderRefNum: DEMO-ORDER-1
+              amount: '150.00'
+              desc: Demo success message
+              signature: PLACEHOLDER_SIGNATURE_DO_NOT_USE
+      responses:
+        '200':
+          $ref: '#/components/responses/CallbackAcknowledged'
+        '400':
+          $ref: '#/components/responses/SignatureRejected'
+  /pakpay/callback/safepay:
+    post:
+      tags:
+        - Callbacks
+      summary: Safepay webhook
+      description: |
+        Registered with `PakPay::callbackRoute('safepay', $handler)`.
+        Safepay sends JSON and signs the raw body. PakPay verifies the
+        `X-SFPY-Signature` header with `hash_equals()` before any field is
+        trusted. Amounts are in paisa. The signature example is a
+        placeholder and will not verify.
+      operationId: safepayCallback
+      parameters:
+        - name: X-SFPY-Signature
+          in: header
+          required: true
+          description: PLACEHOLDER signature. A real value is an HMAC computed by Safepay with the webhook secret. Never share a real one.
+          schema:
+            type: string
+          example: PLACEHOLDER_SIGNATURE_DO_NOT_USE
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  example: payment.succeeded
+                data:
+                  type: object
+                  properties:
+                    tracker:
+                      type: string
+                      description: Safepay tracker token.
+                      example: track_demo
+                    order_id:
+                      type: string
+                      description: Merchant order id.
+                      example: DEMO-ORDER-1
+                    amount:
+                      type: integer
+                      description: Amount in paisa.
+                      example: 15000
+                    success:
+                      type: boolean
+                      example: true
+                    message:
+                      type: string
+                      example: Demo success message
+            example:
+              type: payment.succeeded
+              data:
+                tracker: track_demo
+                order_id: DEMO-ORDER-1
+                amount: 15000
+                success: true
+                message: Demo success message
+      responses:
+        '200':
+          $ref: '#/components/responses/CallbackAcknowledged'
+        '400':
+          $ref: '#/components/responses/SignatureRejected'
+  /pakpay/callback/nayapay:
+    post:
+      tags:
+        - Callbacks
+      summary: NayaPay callback
+      description: |
+        Registered with `PakPay::callbackRoute('nayapay', $handler)`.
+        PakPay verifies `signature` with `hash_equals()` before any field
+        is trusted. Amounts are in paisa. The signature example is a
+        placeholder and will not verify.
+      operationId: nayapayCallback
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - signature
+              properties:
+                status:
+                  type: string
+                  description: Gateway status in the common state vocabulary. transaction_status is also accepted.
+                  example: paid
+                transaction_id:
+                  type: string
+                  example: DEMO-TXN-1
+                order_id:
+                  type: string
+                  description: Merchant order id.
+                  example: DEMO-ORDER-1
+                amount:
+                  type: string
+                  description: Amount in paisa, as a string.
+                  example: '15000'
+                message:
+                  type: string
+                  example: Demo success message
+                signature:
+                  type: string
+                  description: PLACEHOLDER signature. A real value is computed by NayaPay with the merchant hash key. Never share a real one.
+                  example: PLACEHOLDER_SIGNATURE_DO_NOT_USE
+            example:
+              status: paid
+              transaction_id: DEMO-TXN-1
+              order_id: DEMO-ORDER-1
+              amount: '15000'
+              message: Demo success message
+              signature: PLACEHOLDER_SIGNATURE_DO_NOT_USE
+      responses:
+        '200':
+          $ref: '#/components/responses/CallbackAcknowledged'
+        '400':
+          $ref: '#/components/responses/SignatureRejected'
+  /pakpay/callback/payfast:
+    post:
+      tags:
+        - Callbacks
+      summary: PayFast IPN callback
+      description: |
+        Registered with `PakPay::callbackRoute('payfast', $handler)`.
+        PakPay verifies `SIGNATURE`, or the `X-PayFast-Signature` header,
+        with `hash_equals()` before any field is trusted. The amount is a
+        decimal rupee string. The signature example is a placeholder and
+        will not verify.
+      operationId: payfastCallback
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - SIGNATURE
+              properties:
+                code:
+                  type: string
+                  description: Gateway code. 00 and 79 mean paid. status_code and PROCCODE are also accepted.
+                  example: '00'
+                BASKET_ID:
+                  type: string
+                  description: Merchant order id. basket_id is also accepted.
+                  example: DEMO-ORDER-1
+                TXNAMT:
+                  type: string
+                  description: Decimal amount in rupees. txnamt is also accepted.
+                  example: '150.00'
+                transaction_id:
+                  type: string
+                  example: DEMO-TXN-1
+                message:
+                  type: string
+                  example: Demo success message
+                SIGNATURE:
+                  type: string
+                  description: PLACEHOLDER signature. A real value is computed by PayFast from the merchant details. Never share a real one.
+                  example: PLACEHOLDER_SIGNATURE_DO_NOT_USE
+            example:
+              code: '00'
+              BASKET_ID: DEMO-ORDER-1
+              TXNAMT: '150.00'
+              transaction_id: DEMO-TXN-1
+              message: Demo success message
+              SIGNATURE: PLACEHOLDER_SIGNATURE_DO_NOT_USE
+      responses:
+        '200':
+          $ref: '#/components/responses/CallbackAcknowledged'
+        '400':
+          $ref: '#/components/responses/SignatureRejected'
+components:
+  responses:
+    CallbackAcknowledged:
+      description: |
+        The merchant handler acknowledged the verified callback. The body
+        is defined by the merchant app. A duplicate delivery should also
+        be acknowledged with 200, without fulfilling twice.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: ok
+    SignatureRejected:
+      description: |
+        The merchant handler rejected the callback, for example because
+        signature verification threw SignatureVerificationException. The
+        body is defined by the merchant app.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: signature verification failed
+  schemas:
+    PaymentLink:
+      description: |
+        Return value of `PakPay::paymentLink($request)` in PHP. This is
+        not an HTTP response from the package. The merchant shares `url`
+        with the customer, who opens it with a GET request.
+      type: object
+      required:
+        - url
+        - order_id
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Shareable checkout URL. Either the redirect route above or the gateway hosted checkout URL.
+          example: https://shop.example.test/pakpay/redirect/demo-one-time-token
+        transaction_id:
+          type: string
+          nullable: true
+          example: DEMO-TXN-1
+        gateway:
+          type: string
+          nullable: true
+          example: jazzcash
+        order_id:
+          type: string
+          example: DEMO-ORDER-1
