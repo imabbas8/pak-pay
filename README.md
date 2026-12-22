@@ -806,7 +806,10 @@ are verified with `hash_equals`. Multi-merchant: define
 overrides the global mode. `PakPay::paymentLink($request)` returns a
 shareable checkout URL with its transaction id, `PakPay::void($txnId)`
 voids where supported, and `PakPay::reconcile($results)` summarises
-settlement counts, amounts, fees and net.
+settlement counts, amounts, fees and net. Stored results come back with
+`PaymentResult::fromArray($row)` (likewise `PaymentStatus` and
+`RefundResult`), reading the exact keys `toArray()` wrote, so a result
+persisted against an order can feed `reconcile()` later.
 
 ## Sandbox + demo (har gateway)
 

@@ -68,6 +68,7 @@ final class PaymentStatus implements JsonSerializable
 
     /**
      * The status as a plain array (for logging or reconciliation records).
+     * fromArray() reads these exact keys back.
      *
      * @return array<string, mixed>
      */
@@ -83,5 +84,28 @@ final class PaymentStatus implements JsonSerializable
             'gateway' => $this->gateway,
             'created_at' => $this->createdAt?->format(DATE_ATOM),
         ];
+    }
+
+    /**
+     * Rebuild a status from the array toArray() produced, for example one
+     * stored in a reconciliation record. Reads the exact toArray() keys,
+     * including created_at. Values a database hands back are tolerated:
+     * amount as a numeric string, numeric ids as integers. Anything else
+     * throws a ValidationException naming the field.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            state: self::dtoStringField($data, 'state', 'PaymentStatus', required: true),
+            transactionId: self::dtoStringField($data, 'transaction_id', 'PaymentStatus', required: true, allowInt: true),
+            amount: self::dtoIntField($data, 'amount', 'PaymentStatus'),
+            gatewayCode: self::dtoStringField($data, 'gateway_code', 'PaymentStatus', allowInt: true),
+            message: self::dtoStringField($data, 'message', 'PaymentStatus'),
+            raw: self::dtoRawField($data, 'PaymentStatus'),
+            gateway: self::dtoStringField($data, 'gateway', 'PaymentStatus'),
+            createdAt: self::dtoCreatedAtField($data, 'PaymentStatus'),
+        );
     }
 }

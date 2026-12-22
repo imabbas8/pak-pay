@@ -193,8 +193,38 @@ final class PaymentRequest implements JsonSerializable
             meta: $meta,
             idempotencyKey: self::stringField($data, 'idempotency_key'),
             cancelUrl: self::stringField($data, 'cancel_url'),
-            expiryMinutes: isset($data['expiry_minutes']) && is_int($data['expiry_minutes'])
-                ? $data['expiry_minutes'] : null,
+            expiryMinutes: self::expiryMinutesField($data),
+        );
+    }
+
+    /**
+     * expiry_minutes is an integer count of minutes. A numeric string is
+     * accepted, the way amount is, because form and database values arrive
+     * as strings. Anything else throws instead of being silently dropped,
+     * which would quietly turn an expiring checkout into a non-expiring
+     * one. A non-positive value is left for the constructor to reject.
+     *
+     * @param array<string, mixed> $data
+     */
+    private static function expiryMinutesField(array $data): ?int
+    {
+        $value = $data['expiry_minutes'] ?? null;
+
+        if ($value === null) {
+            return null;
+        }
+
+        if (is_string($value) && preg_match('/^-?\d+$/', trim($value)) === 1) {
+            return (int) trim($value);
+        }
+
+        if (is_int($value)) {
+            return $value;
+        }
+
+        throw new ValidationException(
+            'PaymentRequest expiry_minutes must be an integer number of minutes, got '
+            . get_debug_type($value) . '.'
         );
     }
 

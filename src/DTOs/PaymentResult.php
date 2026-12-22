@@ -58,7 +58,7 @@ final class PaymentResult implements JsonSerializable
     /**
      * True when this exact signed callback/IPN was already delivered once.
      * Gateways re-deliver until they get a 200, so a duplicate is returned
-     * (not thrown) for you to acknowledge — but NEVER fulfil twice:
+     * (not thrown) for you to acknowledge, but NEVER fulfil twice:
      * check isDuplicate() (and your order state) before acting.
      */
     public function isDuplicate(): bool
@@ -108,8 +108,9 @@ final class PaymentResult implements JsonSerializable
     }
 
     /**
-     * The result as a plain array — what you persist against the order or write
-     * to your payment log after verifying a callback.
+     * The result as a plain array, what you persist against the order or write
+     * to your payment log after verifying a callback. fromArray() reads
+     * these exact keys back.
      *
      * @return array<string, mixed>
      */
@@ -128,5 +129,33 @@ final class PaymentResult implements JsonSerializable
             'duplicate' => $this->duplicate,
             'created_at' => $this->createdAt?->format(DATE_ATOM),
         ];
+    }
+
+    /**
+     * Rebuild a result from the array toArray() produced, for example one
+     * stored against an order or in a payment log, so stored results can
+     * feed reconcile(), matches() and isPaid() again. Reads the exact
+     * toArray() keys, including created_at. Values a database hands back
+     * are tolerated: success and duplicate as 0/1, amount as a numeric
+     * string, numeric ids as integers. Anything else throws a
+     * ValidationException naming the field.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            success: self::dtoBoolField($data, 'success', 'PaymentResult', required: true),
+            state: self::dtoStringField($data, 'state', 'PaymentResult', required: true),
+            transactionId: self::dtoStringField($data, 'transaction_id', 'PaymentResult', allowInt: true),
+            orderId: self::dtoStringField($data, 'order_id', 'PaymentResult', allowInt: true),
+            amount: self::dtoIntField($data, 'amount', 'PaymentResult'),
+            gatewayCode: self::dtoStringField($data, 'gateway_code', 'PaymentResult', allowInt: true),
+            message: self::dtoStringField($data, 'message', 'PaymentResult'),
+            raw: self::dtoRawField($data, 'PaymentResult'),
+            gateway: self::dtoStringField($data, 'gateway', 'PaymentResult'),
+            createdAt: self::dtoCreatedAtField($data, 'PaymentResult'),
+            duplicate: self::dtoBoolField($data, 'duplicate', 'PaymentResult', required: false, default: false),
+        );
     }
 }

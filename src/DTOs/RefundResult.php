@@ -52,6 +52,7 @@ final class RefundResult implements JsonSerializable
 
     /**
      * The refund as a plain array (for logging or persisting against the order).
+     * fromArray() reads these exact keys back.
      *
      * @return array<string, mixed>
      */
@@ -68,5 +69,30 @@ final class RefundResult implements JsonSerializable
             'gateway' => $this->gateway,
             'created_at' => $this->createdAt?->format(DATE_ATOM),
         ];
+    }
+
+    /**
+     * Rebuild a refund result from the array toArray() produced, for
+     * example one persisted against the order. Reads the exact toArray()
+     * keys, including created_at. Values a database hands back are
+     * tolerated: success as 0/1, amount as a numeric string, numeric ids
+     * as integers. Anything else throws a ValidationException naming the
+     * field.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            success: self::dtoBoolField($data, 'success', 'RefundResult', required: true),
+            transactionId: self::dtoStringField($data, 'transaction_id', 'RefundResult', required: true, allowInt: true),
+            refundId: self::dtoStringField($data, 'refund_id', 'RefundResult', allowInt: true),
+            amount: self::dtoIntField($data, 'amount', 'RefundResult'),
+            gatewayCode: self::dtoStringField($data, 'gateway_code', 'RefundResult', allowInt: true),
+            message: self::dtoStringField($data, 'message', 'RefundResult'),
+            raw: self::dtoRawField($data, 'RefundResult'),
+            gateway: self::dtoStringField($data, 'gateway', 'RefundResult'),
+            createdAt: self::dtoCreatedAtField($data, 'RefundResult'),
+        );
     }
 }
