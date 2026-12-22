@@ -774,7 +774,14 @@ is 49999 paisa. Per-request `cancelUrl` (Safepay) and `expiryMinutes`
 (EasyPaisa) are supported.
 
 For your app tests, `PakPay::fake()` swaps every gateway for an in-memory
-fake that records calls. `php artisan pakpay:doctor` checks mode, keys,
+fake that records calls. Queue failure paths with `queueChargeResult()`,
+`queueCallbackResult()`, `queueStatusResult()` and `queueRefundResult()`
+(each next call returns the queued result, in order, then the paid
+default), and assert with `assertCharged()`, `assertCheckout()`,
+`assertRefunded()` and `assertNothingCharged()`. The fake's
+`supports()` and `capabilities()` mirror the real gateway it stands in
+for, so an EasyPaisa fake reports no refund support, like production.
+`php artisan pakpay:doctor` checks mode, keys,
 return URLs, endpoints and cache in plain words. `PaymentPaid`,
 `PaymentFailed` and `PaymentRefunded` events fire through the facade, and
 opt-in logging (`PAKPAY_LOGGING=true`) redacts secrets and personal data.
