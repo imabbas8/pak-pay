@@ -1,6 +1,6 @@
 # PakPay
 
-![PakPay — Pakistani payment gateways for Laravel](preview-readme.png)
+![PakPay — Pakistani payment gateways for Laravel](preview-v2.6.0.png)
 
 **GitHub:** [github.com/imabbas8/pak-pay](https://github.com/imabbas8/pak-pay) · **Install:** `composer require pak-pay/pak-pay`
 
@@ -781,6 +781,18 @@ opt-in logging (`PAKPAY_LOGGING=true`) redacts secrets and personal data.
 `PakPay::callbackRoute('jazzcash', $handler)` registers a CSRF-exempt
 callback route that hands your handler the verified result.
 
+> **Warning, events only fire through the manager:** `PaymentPaid`,
+> `PaymentFailed` and `PaymentRefunded` are dispatched by the manager proxy
+> methods behind the facade, meaning `PakPay::charge()`,
+> `PakPay::verifyCallback()`, `PakPay::refund()` and
+> `PakPay::callbackRoute()`. Calling a driver directly, for example
+> `PakPay::gateway('jazzcash')->charge($request)`,
+> `PakPay::gateway('jazzcash')->verifyCallback($request)` or
+> `PakPay::gateway('jazzcash')->refund($txnId, $amount)`, bypasses the
+> manager, so no event fires and no listener runs. If your app relies on
+> these events, call the proxy methods (which use the configured default
+> gateway) or `callbackRoute()` instead of `gateway()` direct calls.
+
 Order state guidance: keep orders `pending` until a verified callback or
 `status()` says `paid`/`failed`; a duplicate callback for an already-paid
 order should be acknowledged without fulfilling twice. Sandbox status per
@@ -1376,4 +1388,17 @@ Safepay sandbox account. PakPay v2.5.2 fixes from that test are clean:
 checkout path fixed, status amount fixed, Guzzle 8 support for Laravel 13.
 
 GitHub: https://github.com/imabbas8/pak-pay
+## Growth features (v2.6.0)
+
+- **COD to online** — `PakPay::codToOnline($request, 'My Shop')` returns a
+  checkout link plus a ready WhatsApp message link for the customer.
+- **Payment recovery** — `PakPay::recoverPayment($request)` new link +
+  WhatsApp retry message for a failed payment.
+- **Subscriptions** — `PakPay::subscriptionSchedule(49900, 'monthly', 12, '2026-01-01')`
+  due dates and amounts for recurring billing.
+- **Qist / installments** — `PakPay::installments(100000, 3)` exact split.
+- **Split payments** — `PakPay::splitPayment(100001, ['seller'=>90,'platform'=>10])`
+  marketplace split, paisa-exact.
+- **Urdu labels** — `PakPay::urduLabels()` paid/pending/failed in Urdu for
+  shop dashboards.
 
