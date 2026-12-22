@@ -12,13 +12,13 @@ jobs:
           coverage: pcov
       - name: Install dependencies
         run: |
-          composer require --dev laravel/pint phpstan/phpstan --no-interaction
+          composer require --dev "laravel/pint:^1.0" "phpstan/phpstan:^2.0" --no-interaction
           composer update --no-interaction --prefer-dist
       - name: Pint (code style)
-        run: vendor/bin/pint --test src tests || true
+        run: vendor/bin/pint --test src tests
       - name: PHPStan
-        run: vendor/bin/phpstan analyse src --level=5 --no-progress || true
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
       - name: Tests with coverage
         run: vendor/bin/pest --coverage --min=70
       - name: Security audit
-        run: composer audit || true
+        run: composer audit
