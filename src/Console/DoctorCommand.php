@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace PakPay\PakPay\Console;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
+use PakPay\PakPay\PakPayManager;
 /**
  * php artisan pakpay:doctor — checks mode, default gateway, per-gateway keys,
  * return URLs, endpoints and cache, and reports problems in plain words.
@@ -16,15 +17,36 @@ final class DoctorCommand extends Command
     {
         $problems = 0;
         $mode = (string) config('pakpay.mode', 'sandbox');
-        if (! in_array($mode, ['sandbox', 'production'], true)) {
+        $modeValid = in_array($mode, ['sandbox', 'production'], true);
+        if (! $modeValid) {
             $this->error("PAKPAY_MODE is [{$mode}] — use sandbox or production.");
             $problems++;
             $mode = 'sandbox';
         } else {
             $this->info("Mode: {$mode}" . ($mode === 'production' ? ' (real money)' : ''));
         }
-        $default = (string) config('pakpay.default', 'jazzcash');
-        $this->info("Default gateway: {$default}");
+        $defaultRaw = config('pakpay.default', 'jazzcash');
+        $default = is_string($defaultRaw) ? PakPayManager::normaliseGatewayName($defaultRaw) : '';
+        $this->info('Default gateway: ' . ($default !== '' ? $default : '(not set)'));
+        if ($default === '') {
+            $this->error('PAKPAY_GATEWAY is not set. Set it to one of: jazzcash, easypaisa, safepay, nayapay, payfast.');
+            $problems++;
+        } elseif ($default === 'raast') {
+            $this->error('Default gateway [raast] is a scaffold only and cannot take payments yet. Set PAKPAY_GATEWAY to an implemented gateway.');
+            $problems++;
+        } elseif ($modeValid) {
+            // Resolve the default the same way checkout will, so a typo is
+            // caught here instead of on the first payment. Custom gateways
+            // registered with extend() resolve here too, so they are not
+            // flagged as unknown. Skipped when the mode is invalid, because
+            // resolving would only repeat the mode problem above.
+            try {
+                app(PakPayManager::class)->gateway($default);
+            } catch (\Throwable $e) {
+                $this->error("Default gateway [{$default}] cannot be resolved: " . $e->getMessage());
+                $problems++;
+            }
+        }
         $required = [
             'jazzcash' => ['merchant_id', 'password', 'integrity_salt', 'return_url'],
             'easypaisa' => ['store_id', 'account_num', 'hash_key', 'return_url'],

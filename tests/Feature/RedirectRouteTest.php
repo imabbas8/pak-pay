@@ -12,7 +12,7 @@ it('renders a self-submitting POST form for a valid token', function (): void {
 
     $this->get($redirect->getTargetUrl())
         ->assertOk()
-        ->assertSee('document.forms[0].submit()', false)
+        ->assertSee('form.requestSubmit()', false)
         ->assertSee('action="https://sandbox.jazzcash.test/checkout"', false)
         ->assertSee('name="pp_SecureHash"', false);
 });
