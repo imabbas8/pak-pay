@@ -267,19 +267,29 @@ class PakPayManager extends Manager
      */
     public function beginCheckout(PaymentRequest $request): CheckoutSession
     {
-        $driver = $this->gateway();
+        return $this->gateway()->beginCheckout($request);
+    }
 
-        return method_exists($driver, 'beginCheckout')
-            ? $driver->beginCheckout($request)
-            : new CheckoutSession($driver->checkout($request), null, null, $request->orderId);
+    /** The stable key of the default gateway, e.g. "jazzcash". */
+    public function name(): string
+    {
+        return $this->gateway()->name();
+    }
+
+    /**
+     * The flows the default gateway supports, named after the flow methods.
+     *
+     * @return list<string>
+     */
+    public function capabilities(): array
+    {
+        return $this->gateway()->capabilities();
     }
 
     /** Does the default gateway support a capability, e.g. supports('refund')? */
     public function supports(string $capability): bool
     {
-        $driver = $this->gateway();
-
-        return method_exists($driver, 'supports') && $driver->supports($capability);
+        return $this->gateway()->supports($capability);
     }
 
     /**
@@ -529,6 +539,17 @@ class PakPayManager extends Manager
 
         return $summary;
     }
+
+    /** COD order ko online payment mein badlo: WhatsApp link with checkout. */
+    public function codToOnline(\PakPay\PakPay\DTOs\PaymentRequest $r, string $shop = ''): array
+    { $l=$this->paymentLink($r); $l['whatsapp']=\PakPay\PakPay\Support\Growth::whatsAppLink($r->customer,$l['url'],$shop); return $l; }
+    /** Failed payment recovery: naya link + WhatsApp message. */
+    public function recoverPayment(\PakPay\PakPay\DTOs\PaymentRequest $r): array
+    { $l=$this->paymentLink($r); $l['whatsapp']=\PakPay\PakPay\Support\Growth::recoveryMessage($r->customer,$l['url']); return $l; }
+    public function subscriptionSchedule(int $a,string $e,int $c,string $s): array { return \PakPay\PakPay\Support\Growth::subscriptionSchedule($a,$e,$c,$s); }
+    public function installments(int $t,int $m): array { return \PakPay\PakPay\Support\Growth::installments($t,$m); }
+    public function splitPayment(int $t,array $p): array { return \PakPay\PakPay\Support\Growth::split($t,$p); }
+    public function urduLabels(): array { return \PakPay\PakPay\Support\Growth::urduLabels(); }
 
     /**
      * Proxy: status inquiry on the default gateway.

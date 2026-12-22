@@ -1,6 +1,6 @@
 # PakPay
 
-![PakPay — Pakistani payment gateways for Laravel](preview-readme.png)
+![PakPay — Pakistani payment gateways for Laravel](preview-v2.6.0.png)
 
 **GitHub:** [github.com/imabbas8/pak-pay](https://github.com/imabbas8/pak-pay) · **Install:** `composer require pak-pay/pak-pay`
 
@@ -683,7 +683,7 @@ if ($result->isPaid()) {
 `PakPay\PakPay\Enums\PaymentState` — string constants (see [Payment states](#payment-states)
 for the full table and helpers `isSuccessful()` / `isFinal()` / `all()`).
 
-### `GatewayDriver` — the five methods every gateway exposes
+### `GatewayDriver`: the nine methods every gateway exposes
 
 You reach these via `PakPay::gateway('name')->method(...)`.
 
@@ -694,6 +694,16 @@ You reach these via `PakPay::gateway('name')->method(...)`.
 | `verifyCallback(Request)` | `PaymentResult` | Call in your return/webhook route — verifies the signature first. | `SignatureVerificationException`, `GatewayException` |
 | `status(string $txnId)` | `PaymentStatus` | Query a transaction's current state. | `UnsupportedFlowException`, `GatewayException` |
 | `refund(string $txnId, int $amount)` | `RefundResult` | Refund (full/partial), `$amount` in paisa. | `UnsupportedFlowException`, `GatewayException` |
+| `beginCheckout(PaymentRequest)` | `CheckoutSession` | Hosted checkout plus the transaction id/tracker to store against the order. | `UnsupportedFlowException`, `GatewayException` |
+| `name()` | `string` | The stable gateway key, e.g. `jazzcash`. | - |
+| `capabilities()` | `array` | The flows this gateway supports, named after the flow methods. | - |
+| `supports(string $capability)` | `bool` | Check a flow before calling it, e.g. `supports('refund')`. | - |
+
+Writing a custom gateway: extend `AbstractGatewayDriver` and implement
+`name()`, `capabilities()` and the flows you support. The base class provides
+the rest of the contract, including `supports()` and a `beginCheckout()` built
+on your `checkout()`. Implementing `GatewayDriver` directly is also
+supported, but then all nine methods are yours to provide.
 
 > Safepay also exposes `smartButtonData(PaymentRequest): array` for the drop-in JS button.
 
@@ -1376,4 +1386,17 @@ Safepay sandbox account. PakPay v2.5.2 fixes from that test are clean:
 checkout path fixed, status amount fixed, Guzzle 8 support for Laravel 13.
 
 GitHub: https://github.com/imabbas8/pak-pay
+## Growth features (v2.6.0)
+
+- **COD to online** — `PakPay::codToOnline($request, 'My Shop')` returns a
+  checkout link plus a ready WhatsApp message link for the customer.
+- **Payment recovery** — `PakPay::recoverPayment($request)` new link +
+  WhatsApp retry message for a failed payment.
+- **Subscriptions** — `PakPay::subscriptionSchedule(49900, 'monthly', 12, '2026-01-01')`
+  due dates and amounts for recurring billing.
+- **Qist / installments** — `PakPay::installments(100000, 3)` exact split.
+- **Split payments** — `PakPay::splitPayment(100001, ['seller'=>90,'platform'=>10])`
+  marketplace split, paisa-exact.
+- **Urdu labels** — `PakPay::urduLabels()` paid/pending/failed in Urdu for
+  shop dashboards.
 

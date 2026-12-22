@@ -24,6 +24,8 @@ final class FakeGatewayDriver implements GatewayDriver
     public function __construct(private string $gatewayName = 'fake') {}
     public function name(): string { return $this->gatewayName; }
     public function supports(string $capability): bool { return true; }
+    /** @return list<string> The flows the fake implements. supports() stays true for every capability, so app tests never need to special-case the fake. */
+    public function capabilities(): array { return ['checkout', 'beginCheckout', 'charge', 'verifyCallback', 'refund', 'status']; }
     /** Queue the result the next charge() returns. */
     public function queueChargeResult(PaymentResult $result): self
     {
