@@ -322,7 +322,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
 
         $ttl = $ttlSeconds ?? $configured;
 
-        $cacheKey = 'pakpay:idempotency:' . $this->name() . ':' . $action . ':' . hash('sha256', $key);
+        $cacheKey = 'pakpay:idempotency:' . $this->name() . ':' . $this->merchantFingerprint() . ':' . $action . ':' . hash('sha256', $key);
 
         if (! Cache::add($cacheKey, true, now()->addSeconds($ttl))) {
             throw DuplicatePaymentException::make($this->name(), $action);
@@ -364,7 +364,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
             return false;
         }
 
-        $key = 'pakpay:callback:' . $this->name() . ':' . hash('sha256', $signature);
+        $key = 'pakpay:callback:' . $this->name() . ':' . $this->merchantFingerprint() . ':' . hash('sha256', $signature);
 
         if (Cache::add($key, true, now()->addSeconds($ttl))) {
             return false;
@@ -375,6 +375,63 @@ abstract class AbstractGatewayDriver implements GatewayDriver
         }
 
         return true;
+    }
+
+    /**
+     * Non-reversible fingerprint of this merchant's credentials, so cache
+     * guards (idempotency, callback replay) are isolated per merchant:
+     * two shops on one gateway may reuse the same order/txn ids without
+     * blocking each other. The secret itself never enters a cache key.
+     */
+    protected function merchantFingerprint(): string
+    {
+        $parts = [];
+        foreach ($this->config as $key => $value) {
+            if (is_string($value) && $value !== ''
+                && preg_match('/merchant|store|client|secret|password|salt|hash|api_key|secured|account|webhook/i', (string) $key)) {
+                $parts[(string) $key] = $value;
+            }
+        }
+        ksort($parts);
+
+        return $parts === [] ? 'default' : substr(hash('sha256', json_encode($parts) ?: ''), 0, 32);
+    }
+
+    /**
+     * Reconcile before refunding: an IPN/callback is a notification, not
+     * proof. If it never arrived (or arrived twice, or after checkout
+     * closed), the gateway's own status is the source of truth — refund
+     * only a transaction the gateway confirms PAID, for no more than it
+     * captured. Unknown/pending/failed/refunded states are refused here,
+     * before any money-moving refund call reaches the gateway.
+     */
+    protected function assertRefundable(string $txnId, int $amount): PaymentStatus
+    {
+        $status = $this->status($txnId);
+
+        if ($status->transactionId !== $txnId) {
+            throw GatewayException::fromResponse(
+                $this->name(),
+                "Refund refused: gateway status answered for a different transaction than [{$txnId}]."
+            );
+        }
+
+        if (! $status->isPaid()) {
+            throw GatewayException::fromResponse(
+                $this->name(),
+                "Refund refused: gateway reports transaction [{$txnId}] as [{$status->state}], not paid. "
+                . 'Reconcile with status() once it is paid; a missing IPN alone is not proof of payment.'
+            );
+        }
+
+        if ($status->amount !== null && $amount > $status->amount) {
+            throw GatewayException::fromResponse(
+                $this->name(),
+                "Refund refused: {$amount} paisa exceeds the captured {$status->amount} paisa for transaction [{$txnId}]."
+            );
+        }
+
+        return $status;
     }
 
     /**
