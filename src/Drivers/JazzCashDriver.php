@@ -268,6 +268,15 @@ final class JazzCashDriver extends AbstractGatewayDriver
 
         $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
 
+        try {
+            $this->assertRefundable($txnId, $amount);
+        } catch (\Throwable $e) {
+            // Nothing was refunded, so the claim must not block a later,
+            // legitimate refund once the gateway confirms payment.
+            $this->releaseIdempotency($claim);
+            throw $e;
+        }
+
         $response = $this->gatewayCall(fn () => $this->http()->asJson()->acceptJson()->post($this->endpoint('refund'), $fields), 'refund');
         $data = $this->decodeResponse($response, flat: true);
 

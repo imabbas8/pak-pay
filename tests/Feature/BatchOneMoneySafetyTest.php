@@ -98,6 +98,7 @@ it('refuses a duplicate hosted checkout for the same order', function (): void {
 
 it('refuses a duplicate refund, but allows a repeat partial refund with a new key', function (): void {
     Http::fake([
+        'sandbox.jazzcash.test/status' => Http::response(['pp_ResponseCode' => '000', 'pp_Amount' => '20000'], 200),
         'sandbox.jazzcash.test/refund' => Http::response([
             'pp_ResponseCode' => '000',
             'pp_RetreivalReferenceNo' => 'RRN-1',

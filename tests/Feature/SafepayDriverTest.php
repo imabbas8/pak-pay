@@ -161,6 +161,7 @@ it('queries order status', function (): void {
 it('refunds an order', function (): void {
     Http::fake([
         '*client/passport*' => Http::response(['data' => ['token' => 'TKN1']], 200),
+        '*reporter/api/v1/payments/*' => Http::response(['data' => ['tracker' => ['state' => 'TRACKER_ENDED', 'purchase_totals' => ['quote_amount' => ['amount' => 10000]]]]], 200),
         '*order/v1/refund*' => Http::response(['data' => ['refund_id' => 'rf_1']], 200),
     ]);
 
@@ -174,6 +175,7 @@ it('refunds an order', function (): void {
 it('does not report a rejected refund as successful', function (): void {
     Http::fake([
         '*client/passport*' => Http::response(['data' => ['token' => 'TKN1']], 200),
+        '*reporter/api/v1/payments/*' => Http::response(['data' => ['tracker' => ['state' => 'TRACKER_ENDED', 'purchase_totals' => ['quote_amount' => ['amount' => 10000]]]]], 200),
         // Accepted by the API (200) but rejected in the payload.
         '*order/v1/refund*' => Http::response(['data' => ['state' => 'REJECTED', 'message' => 'Not refundable']], 200),
     ]);

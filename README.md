@@ -450,6 +450,15 @@ $status = PakPay::gateway('jazzcash')->status('T20260101120000ABCDEF');
 $refund = PakPay::gateway('jazzcash')->refund('T20260101120000ABCDEF', 50_00);
 ```
 
+A refund first reconciles against the gateway's own `status()`: if the
+IPN never arrived but the gateway confirms the transaction paid, the
+refund proceeds; if the gateway reports anything else (pending, failed,
+unknown, already refunded), or the refund exceeds the captured amount,
+it is refused before any money-moving call. Multi-merchant profiles must
+carry their own credentials — profile secrets are never inherited from
+the base merchant — and idempotency/callback-replay guards are isolated
+per merchant, so two shops may reuse the same order/transaction ids.
+
 ### Duplicate protection (idempotency)
 
 A double-click, a retried job or a refreshed page must never charge or

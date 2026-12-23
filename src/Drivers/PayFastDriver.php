@@ -131,6 +131,12 @@ final class PayFastDriver extends AbstractGatewayDriver
     {
         $this->assertRefundInput($txnId, $amount);
         $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
+        try {
+            $this->assertRefundable($txnId, $amount);
+        } catch (\Throwable $e) {
+            $this->releaseIdempotency($claim);
+            throw $e;
+        }
         $response = $this->apiCall('POST', '/transaction/refund/' . urlencode($txnId), [
             'txnamt' => Money::paisaToDecimal($amount),
             'refund_reason' => 'Customer request',

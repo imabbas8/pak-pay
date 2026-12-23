@@ -211,6 +211,13 @@ final class SafepayDriver extends AbstractGatewayDriver
 
         $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
 
+        try {
+            $this->assertRefundable($txnId, $amount);
+        } catch (\Throwable $e) {
+            $this->releaseIdempotency($claim);
+            throw $e;
+        }
+
         $response = $this->gatewayCall(fn () => $this->http()
             ->withHeaders(['X-SFPY-MERCHANT-SECRET' => $this->requireConfig('secret_key')])
             ->acceptJson()
@@ -354,11 +361,6 @@ final class SafepayDriver extends AbstractGatewayDriver
      * merchants (or a key rotation) never share a passport token or a
      * webhook dedup record. The secret itself is never stored in the key.
      */
-    private function merchantFingerprint(): string
-    {
-        return hash('sha256', $this->config('secret_key', '') . '|' . $this->config('client_key', ''));
-    }
-
     /**
      * Obtain (and cache) the passport token. Valid ~1 hour.
      *

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Refund reconciles first: gateway `status()` must confirm PAID (and the
+  captured amount) before a refund is sent, so a missing IPN no longer
+  blocks a legitimate refund and an unpaid transaction cannot be refunded.
+- Multi-merchant profiles never inherit base credentials/secrets; missing
+  profile credentials fail loudly. Idempotency and callback-replay cache
+  guards are isolated per merchant.
+
 ## v2.6.0 - 2026-12-22
 
 - Growth features: COD-to-online WhatsApp link, payment recovery, subscription schedule, qist/installments, split payments, Urdu labels.

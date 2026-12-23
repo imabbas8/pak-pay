@@ -52,6 +52,8 @@ it('PayFast IPN signature is verified and tampering rejected', function (): void
 it('multi-merchant profile and per-gateway mode work', function (): void {
     config()->set('pakpay.gateways.jazzcash.profiles.shop2', [
         'merchant_id' => 'MC9999',
+        'password' => 'shop2-pass',
+        'integrity_salt' => 'shop2salt',
         'mode' => 'production',
     ]);
 

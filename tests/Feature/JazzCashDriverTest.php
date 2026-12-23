@@ -148,6 +148,7 @@ it('queries transaction status', function (): void {
 
 it('refunds a transaction', function (): void {
     Http::fake([
+        'sandbox.jazzcash.test/status' => Http::response(['pp_ResponseCode' => '000', 'pp_Amount' => '10000'], 200),
         'sandbox.jazzcash.test/refund' => Http::response([
             'pp_ResponseCode' => '000',
             'pp_RetreivalReferenceNo' => 'RRN-1',

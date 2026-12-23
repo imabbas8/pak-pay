@@ -125,6 +125,32 @@ class PakPayManager extends Manager
             );
         }
 
+        // Multi-merchant isolation: credentials/secrets are NEVER inherited
+        // from the base merchant. A profile that omits one would otherwise
+        // silently charge/refund through the wrong merchant's account, so
+        // every credential set on the base must be set on the profile too.
+        $credentialKeys = ['merchant_id', 'merchant_name', 'password', 'integrity_salt',
+            'store_id', 'hash_key', 'account_num', 'client_key', 'secret_key',
+            'webhook_secret', 'api_key', 'secured_key', 'secret'];
+        $missing = [];
+        foreach ($credentialKeys as $key) {
+            $baseValue = $base[$key] ?? null;
+            $profileValue = $override[$key] ?? null;
+            if (is_string($baseValue) && $baseValue !== ''
+                && (! is_string($profileValue) || $profileValue === '')) {
+                $missing[] = $key;
+            }
+            unset($base[$key]);
+        }
+        if ($missing !== []) {
+            throw GatewayException::fromResponse(
+                'pakpay',
+                "Profile [{$profile}] for gateway [{$resolved}] is missing its own credential(s): "
+                . implode(', ', $missing)
+                . '. Profile credentials are never inherited from the base merchant.'
+            );
+        }
+
         $config = array_replace_recursive($base, $override);
         unset($config['profiles']);
         $mode = $this->modeFor($resolved, $config);
