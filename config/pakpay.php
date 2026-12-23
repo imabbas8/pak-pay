@@ -279,6 +279,13 @@ return [
             'cancel_url' => env('PAYFAST_CANCEL_URL'),
             'ipn_url' => env('PAYFAST_IPN_URL'),
             'currency' => env('PAYFAST_CURRENCY', 'PKR'),
+            // The PayFast callback signature does not authenticate the
+            // status code, so callbacks are confirmed through the
+            // authenticated status API before a state is reported. Only
+            // disable this if your merchant account has no status API
+            // access, and understand that callback states are then
+            // unauthenticated.
+            'callback_confirm_status' => env('PAYFAST_CALLBACK_CONFIRM_STATUS', true),
             // Base URLs issued at onboarding; demo/sandbox values come from
             // your PayFast merchant account, never hardcode real keys here.
             'endpoints' => [

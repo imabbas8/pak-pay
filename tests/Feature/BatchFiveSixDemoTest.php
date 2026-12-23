@@ -38,8 +38,13 @@ it('PayFast status and refund with demo keys', function (): void {
 });
 
 it('PayFast IPN signature is verified and tampering rejected', function (): void {
+    Http::fake([
+        'sandbox.payfast.test/token' => Http::response(['token' => 'demo_token_123'], 200),
+        'sandbox.payfast.test/transaction/TX-PF-1' => Http::response(['code' => '00', 'status_msg' => 'Processed OK', 'txnamt' => '150.00', 'basket_id' => 'ORDER-PF-1'], 200),
+    ]);
+
     $signature = md5('PF-1:Demo Shop:150.00:ORDER-PF-1');
-    $payload = ['SIGNATURE' => $signature, 'TXNAMT' => '150.00', 'BASKET_ID' => 'ORDER-PF-1', 'code' => '00'];
+    $payload = ['SIGNATURE' => $signature, 'TXNAMT' => '150.00', 'BASKET_ID' => 'ORDER-PF-1', 'code' => '00', 'transaction_id' => 'TX-PF-1'];
 
     $result = PakPay::gateway('payfast')->verifyCallback(Request::create('/ipn', 'POST', $payload));
     expect($result->isPaid())->toBeTrue()->and($result->amount)->toBe(15000);
