@@ -16,7 +16,7 @@ use PakPay\PakPay\DTOs\RefundResult;
 final class AnnouncingGatewayDriver implements GatewayDriver
 {
     /** @param callable(PaymentResult, ?PaymentRequest): void $announce @param callable(RefundResult): void $announceRefund */
-    public function __construct(private GatewayDriver $inner, private $announce, private $announceRefund, public ?string $profile = null) {}
+    public function __construct(private GatewayDriver $inner, private \Closure $announce, private \Closure $announceRefund, public ?string $profile = null) {}
 
     public function inner(): GatewayDriver
     {
