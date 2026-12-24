@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Request;
 use PakPay\PakPay\Contracts\GatewayDriver;
 use PakPay\PakPay\Drivers\AbstractGatewayDriver;
 use PakPay\PakPay\DTOs\PaymentRequest;
@@ -10,7 +11,6 @@ use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
 use PakPay\PakPay\Facades\PakPay;
 use PakPay\PakPay\PakPayManager;
-use Illuminate\Http\Request;
 
 /**
  * A merchant-supplied driver for a gateway PakPay does not ship.

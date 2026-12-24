@@ -10,7 +10,6 @@
         "safepay",
         "nayapay",
         "payfast",
-        "raast",
         "payment-gateway"
     ],
     "homepage": "https://github.com/imabbas8/pak-pay",
@@ -21,17 +20,12 @@
             "email": "imabbasaslam8@gmail.com",
             "homepage": "https://github.com/imabbas8",
             "role": "Developer"
-        },
-        {
-            "name": "Debug Flow",
-            "email": "support@debugflow.com",
-            "homepage": "https://debugflow.com",
-            "role": "Company"
         }
     ],
     "support": {
         "issues": "https://github.com/imabbas8/pak-pay/issues",
-        "source": "https://github.com/imabbas8/pak-pay"
+        "source": "https://github.com/imabbas8/pak-pay",
+        "email": "imabbasaslam8@gmail.com"
     },
     "require": {
         "ext-json": "*",

@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\Http\Controllers;
 
-use PakPay\PakPay\Support\AutoSubmitForm;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
+use PakPay\PakPay\Support\AutoSubmitForm;
 
 /**
  * Renders the self-submitting POST form used by hosted-redirect gateways.
@@ -20,9 +21,9 @@ final class PakPayRedirectController
     /**
      * Render and return the auto-submitting form for the given token.
      *
-     * @param string $token The one-time cache token created during checkout().
+     * @param  string  $token  The one-time cache token created during checkout().
      */
-    public function __invoke(string $token, \Illuminate\Http\Request $request): Response
+    public function __invoke(string $token, Request $request): Response
     {
         // Link scanners and browser prefetch must not burn the one-time token
         // before the customer actually arrives.
@@ -33,6 +34,9 @@ final class PakPayRedirectController
 
         $stash = Cache::pull("pakpay:redirect:{$token}");
 
+        if (is_array($stash) && isset($stash['redirect_url']) && is_string($stash['redirect_url'])) {
+            return new Response('', 302, ['Location' => $stash['redirect_url'], 'Cache-Control' => 'no-store, private', 'Referrer-Policy' => 'no-referrer']);
+        }
         if (! is_array($stash) || ! isset($stash['action'], $stash['fields']) || ! is_array($stash['fields'])) {
             // Token missing/expired/already used — never replay a stale payload.
             return new Response('This payment redirect has expired. Please restart your checkout.', 410);

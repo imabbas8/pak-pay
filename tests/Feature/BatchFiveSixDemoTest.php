@@ -2,13 +2,14 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use PakPay\PakPay\DTOs\Customer;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\Enums\PaymentState;
+use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Facades\PakPay;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 
 it('PayFast hosted checkout with demo keys builds a signed form', function (): void {
     Http::fake([
@@ -51,7 +52,7 @@ it('PayFast IPN signature is verified and tampering rejected', function (): void
 
     $payload['TXNAMT'] = '1.00';
     expect(fn () => PakPay::gateway('payfast')->verifyCallback(Request::create('/ipn', 'POST', $payload)))
-        ->toThrow(\PakPay\PakPay\Exceptions\SignatureVerificationException::class);
+        ->toThrow(SignatureVerificationException::class);
 });
 
 it('multi-merchant profile and per-gateway mode work', function (): void {

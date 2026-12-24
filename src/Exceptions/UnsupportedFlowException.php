@@ -13,8 +13,8 @@ namespace PakPay\PakPay\Exceptions;
 class UnsupportedFlowException extends PakPayException
 {
     /**
-     * @param string $gateway The gateway key (e.g. "easypaisa").
-     * @param string $flow    The flow that is not supported (e.g. "charge").
+     * @param  string  $gateway  The gateway key (e.g. "easypaisa").
+     * @param  string  $flow  The flow that is not supported (e.g. "charge").
      */
     public static function make(string $gateway, string $flow): self
     {

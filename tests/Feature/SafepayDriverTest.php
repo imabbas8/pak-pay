@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
 use PakPay\PakPay\Facades\PakPay;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 
 function safepayRequest(): PaymentRequest
 {
@@ -25,9 +25,10 @@ it('initialises an order and redirects to hosted checkout', function (): void {
     $response = PakPay::gateway('safepay')->checkout(safepayRequest());
 
     expect($response)->toBeInstanceOf(RedirectResponse::class);
-    expect($response->getTargetUrl())
-        ->toContain('tracker=track_1')
-        ->toContain('environment=sandbox');
+    // Passport token (tbt) must not travel in the URL we hand out.
+    expect($response->getTargetUrl())->toContain('/pakpay/redirect/')
+        ->not->toContain('tbt=')
+        ->not->toContain('tracker=track_1');
 });
 
 it('fails clearly when Safepay rejects the merchant secret', function (): void {

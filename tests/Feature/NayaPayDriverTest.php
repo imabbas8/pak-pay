@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-use PakPay\PakPay\DTOs\PaymentRequest;
-use PakPay\PakPay\Exceptions\UnsupportedFlowException;
-use PakPay\PakPay\Facades\PakPay;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use PakPay\PakPay\DTOs\PaymentRequest;
+use PakPay\PakPay\Exceptions\UnsupportedFlowException;
+use PakPay\PakPay\Facades\PakPay;
 
 it('builds a signed hosted checkout and redirects', function (): void {
     $response = PakPay::gateway('nayapay')->checkout(

@@ -4,14 +4,16 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\Drivers;
 
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use PakPay\PakPay\DTOs\CheckoutSession;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\DTOs\PaymentStatus;
 use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use PakPay\PakPay\Support\Money;
 
 /**
  * EasyPaisa (Telenor Microfinance Bank) gateway driver.
@@ -56,27 +58,25 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         return $this->beginCheckout($request)->redirect;
     }
 
-    public function beginCheckout(PaymentRequest $request): \PakPay\PakPay\DTOs\CheckoutSession
+    public function beginCheckout(PaymentRequest $request): CheckoutSession
     {
         $this->assertValidRequest($request);
-
-        $fields = $this->checkoutFields($request);
-        $action = $this->endpoint('checkout');
 
         $claim = $this->claimIdempotency(
             'checkout',
             $request->idempotencyKey ?? $request->orderId,
             $this->redirectTtl() * 60
         );
-
         try {
+            $fields = $this->withCheckoutClaimHeld(fn () => $this->checkoutFields($request));
+            $action = $this->endpoint('checkout');
             $redirect = $this->hostedRedirect($action, $fields);
         } catch (\Throwable $e) {
             $this->releaseIdempotency($claim);
             throw $e;
         }
 
-        return new \PakPay\PakPay\DTOs\CheckoutSession(
+        return new CheckoutSession(
             redirect: $redirect,
             transactionId: $fields['orderRefNum'] ?? $request->orderId,
             gateway: $this->name(),
@@ -91,6 +91,8 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
      */
     public function checkoutFields(PaymentRequest $request): array
     {
+        $this->assertValidRequest($request);
+        $this->claimCheckoutFields($request);
         // VERIFY exact field names + order with the EasyPaisa integration guide.
         $params = array_filter([
             'amount' => $request->amountAsDecimal(),
@@ -98,8 +100,8 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
             'paymentMethod' => 'InitialRequest',
             'postBackURL' => $request->returnUrl ?? $this->requireConfig('return_url'),
             'storeId' => $this->requireConfig('store_id'),
-            'expiryDate' => $this->karachiNow()->modify('+' . ($request->expiryMinutes ?? 1440) . ' minutes')->format('Ymd His'),
-        ], static fn ($value): bool => $value !== null && $value !== '');
+            'expiryDate' => $this->karachiNow()->modify('+'.($request->expiryMinutes ?? 1440).' minutes')->format('Ymd His'),
+        ], static fn ($value): bool => $value !== '');
 
         $fields = $params;
         $fields['merchantHashedReq'] = $this->merchantHashedReq($params);
@@ -139,7 +141,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
 
         $response = $this->gatewayCall(fn () => $this->http()->withHeaders([
             // EasyPaisa REST expects Basic credentials. // VERIFY header name/format.
-            'Credentials' => base64_encode($this->requireConfig('account_num') . ':' . $this->requireConfig('hash_key')),
+            'Credentials' => base64_encode($this->requireConfig('account_num').':'.$this->requireConfig('hash_key')),
         ])->acceptJson()->asJson()->post($this->endpoint('mobile_account'), array_filter($payload, static fn ($v) => $v !== null)), 'mobile account charge');
 
         $data = $this->decodeResponse($response, flat: true);
@@ -169,7 +171,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
             state: $state,
             transactionId: isset($data['transactionId']) ? (string) $data['transactionId'] : null,
             orderId: $request->orderId,
-            amount: $gatewayAmount !== null ? \PakPay\PakPay\Support\Money::decimalToPaisa((string) $gatewayAmount) : null,
+            amount: $gatewayAmount !== null ? Money::decimalToPaisa((string) $gatewayAmount) : null,
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['responseDesc']) ? (string) $data['responseDesc'] : null,
             raw: $data,
@@ -208,6 +210,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
+        $this->assertCallbackFresh($payload);
         $duplicate = $this->assertCallbackNotReplayed($provided);
 
         $code = (string) ($payload['status'] ?? $payload['responseCode'] ?? '');
@@ -216,14 +219,15 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         return new PaymentResult(
             gateway: $this->name(),
             success: $success,
-            state: $success ? PaymentState::PAID : PaymentState::FAILED,
+            state: $success ? PaymentState::PAID : ($code === '' ? PaymentState::UNKNOWN : $this->mapCommonState($code)),
             transactionId: isset($payload['transactionId']) ? (string) $payload['transactionId'] : null,
             orderId: isset($payload['orderRefNum']) ? (string) $payload['orderRefNum'] : null,
-            amount: isset($payload['amount']) ? \PakPay\PakPay\Support\Money::decimalToPaisa((string) $payload['amount']) : null,
+            amount: isset($payload['amount']) ? Money::decimalToPaisa((string) $payload['amount']) : null,
             gatewayCode: $code !== '' ? $code : null,
             message: isset($payload['desc']) ? (string) $payload['desc'] : null,
             raw: $payload,
             duplicate: $duplicate,
+            currency: $this->payloadCurrency($payload),
         );
     }
 
@@ -241,7 +245,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
         ];
 
         $response = $this->gatewayCall(fn () => $this->http()->withHeaders([
-            'Credentials' => base64_encode($this->requireConfig('account_num') . ':' . $this->requireConfig('hash_key')),
+            'Credentials' => base64_encode($this->requireConfig('account_num').':'.$this->requireConfig('hash_key')),
         ])->acceptJson()->asJson()->post($this->endpoint('status'), $payload), 'status inquiry', retryable: true);
 
         $data = $this->decodeResponse($response, flat: true);
@@ -251,7 +255,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
             gateway: $this->name(),
             state: $code === self::SUCCESS_CODE ? PaymentState::PAID : PaymentState::UNKNOWN,
             transactionId: $txnId,
-            amount: isset($data['transactionAmount']) ? \PakPay\PakPay\Support\Money::decimalToPaisa((string) $data['transactionAmount']) : null,
+            amount: isset($data['transactionAmount']) ? Money::decimalToPaisa((string) $data['transactionAmount']) : null,
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['responseDesc']) ? (string) $data['responseDesc'] : null,
             raw: $data,
@@ -266,7 +270,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
      *  2. AES-128-ECB encrypt with the 16-byte hash key (PKCS7 padding).
      *  3. Base64-encode the ciphertext.
      *
-     * @param array<string, string> $params
+     * @param  array<string, string>  $params
      *
      * @throws GatewayException If encryption fails or the key is invalid.
      */
@@ -298,7 +302,7 @@ final class EasyPaisaDriver extends AbstractGatewayDriver
      * // VERIFY: replace with EasyPaisa's documented return-signature scheme and
      * align this construction with what your account's callback actually sends.
      *
-     * @param array<string, mixed> $fields The response fields, excluding `signature`.
+     * @param  array<string, mixed>  $fields  The response fields, excluding `signature`.
      */
     public function expectedReturnSignature(array $fields): string
     {

@@ -4,6 +4,17 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\Drivers;
 
+use DateTimeImmutable;
+use DateTimeZone;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response as HttpResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use PakPay\PakPay\Contracts\GatewayDriver;
 use PakPay\PakPay\DTOs\CheckoutSession;
 use PakPay\PakPay\DTOs\PaymentRequest;
@@ -15,17 +26,8 @@ use PakPay\PakPay\Exceptions\DuplicatePaymentException;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\PendingRequest;
-use Illuminate\Http\Client\Response as HttpResponse;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 use PakPay\PakPay\Exceptions\ValidationException;
-use DateTimeImmutable;
-use DateTimeZone;
-use Illuminate\Support\Str;
+use PakPay\PakPay\Support\ClaimStore;
 
 /**
  * Shared functionality for concrete gateway drivers.
@@ -47,9 +49,11 @@ abstract class AbstractGatewayDriver implements GatewayDriver
     /** Fallback lifetime (minutes) of a stashed redirect payload. */
     protected const DEFAULT_REDIRECT_TTL = 10;
 
+    private bool $checkoutClaimHeld = false;
+
     /**
-     * @param array<string, mixed> $config The resolved config for this gateway.
-     * @param string               $mode   "sandbox" or "production".
+     * @param  array<string, mixed>  $config  The resolved config for this gateway.
+     * @param  string  $mode  "sandbox" or "production".
      */
     public function __construct(
         protected array $config,
@@ -59,7 +63,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
             throw GatewayException::fromResponse(
                 'pakpay',
                 "Invalid PAKPAY_MODE [{$mode}]: use 'sandbox' or 'production'. Refusing to guess, "
-                . 'because guessing sandbox in production (or the reverse) loses real payments.'
+                .'because guessing sandbox in production (or the reverse) loses real payments.'
             );
         }
     }
@@ -163,7 +167,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
             throw GatewayException::fromResponse(
                 $this->name(),
                 "Currency [{$request->currency}] is not supported by this gateway. Supported: "
-                . implode(', ', $supported) . '.'
+                .implode(', ', $supported).'.'
             );
         }
 
@@ -217,7 +221,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
         throw GatewayException::fromResponse(
             $this->name(),
             "Unsafe {$label} [{$url}]: gateway URLs must use https"
-            . ($this->isProduction() ? ' in production.' : ' (http is only allowed for localhost in sandbox).')
+            .($this->isProduction() ? ' in production.' : ' (http is only allowed for localhost in sandbox).')
         );
     }
 
@@ -247,7 +251,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      * before retrying. Safe (read-only) calls may retry with backoff and
      * honour a 429 Retry-After within a small cap.
      *
-     * @param callable(): HttpResponse $call
+     * @param  callable(): HttpResponse  $call
      */
     protected function gatewayCall(callable $call, string $action, bool $retryable = false): HttpResponse
     {
@@ -261,21 +265,23 @@ abstract class AbstractGatewayDriver implements GatewayDriver
                 if ($attempt < $retries) {
                     $attempt++;
                     usleep(200_000 * $attempt);
+
                     continue;
                 }
 
                 throw GatewayException::fromResponse(
                     $this->name(),
                     "network_error: could not reach the gateway for {$action}. "
-                    . 'The outcome is unknown — check status() before retrying so the customer is not charged twice.',
+                    .'The outcome is unknown — check status() before retrying so the customer is not charged twice.',
                     'network_error'
                 );
             }
 
             if ($response->status() === 429 && $attempt < $retries) {
                 $attempt++;
-                $retryAfter = (int) $response->header('Retry-After', '0');
+                $retryAfter = (int) $response->header('Retry-After');
                 usleep(min(max($retryAfter, 0), 5) * 1_000_000 ?: 200_000 * $attempt);
+
                 continue;
             }
 
@@ -288,7 +294,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      * send flat scalars, and an array signature field must be a signature
      * error, not a crash or a silently-ignored field.
      *
-     * @param array<string, mixed> $payload
+     * @param  array<string, mixed>  $payload
      */
     protected function assertFlatCallback(array $payload): void
     {
@@ -326,9 +332,9 @@ abstract class AbstractGatewayDriver implements GatewayDriver
 
         $ttl = $ttlSeconds ?? $configured;
 
-        $cacheKey = 'pakpay:idempotency:' . $this->name() . ':' . $this->merchantFingerprint() . ':' . $action . ':' . hash('sha256', $key);
+        $cacheKey = 'pakpay:idempotency:'.$this->name().':'.$this->merchantFingerprint().':'.$action.':'.hash('sha256', $key);
 
-        if (! Cache::add($cacheKey, true, now()->addSeconds($ttl))) {
+        if (! ClaimStore::add($cacheKey, $ttl)) {
             throw DuplicatePaymentException::make($this->name(), $action);
         }
 
@@ -342,7 +348,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
     protected function releaseIdempotency(string $cacheKey): void
     {
         if ($cacheKey !== '') {
-            Cache::forget($cacheKey);
+            ClaimStore::forget($cacheKey);
         }
     }
 
@@ -358,6 +364,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      * (SignatureVerificationException) instead.
      *
      * @return bool True when this signature was already delivered once.
+     *
      * @throws SignatureVerificationException On a duplicate when ack is off.
      */
     protected function assertCallbackNotReplayed(string $signature): bool
@@ -371,10 +378,10 @@ abstract class AbstractGatewayDriver implements GatewayDriver
         // Normalise case/whitespace: gateways compare hex signatures
         // case-insensitively, so the replay record must too — otherwise
         // re-delivering the same callback in lower case bypasses dedup.
-        $key = 'pakpay:callback:' . $this->name() . ':' . $this->merchantFingerprint()
-            . ':' . hash('sha256', strtolower(trim($signature)));
+        $key = 'pakpay:callback:'.$this->name().':'.$this->merchantFingerprint()
+            .':'.hash('sha256', strtolower(trim($signature)));
 
-        if (Cache::add($key, true, now()->addSeconds($ttl))) {
+        if (ClaimStore::add($key, $ttl)) {
             return false;
         }
 
@@ -425,15 +432,95 @@ abstract class AbstractGatewayDriver implements GatewayDriver
         if (! $status->isPaid()) {
             throw GatewayException::fromResponse($this->name(),
                 "Refund refused: gateway reports transaction [{$txnId}] as [{$status->state}], not paid. "
-                . 'Reconcile with status() once it is paid; a missing IPN alone is not proof of payment.');
+                .'Reconcile with status() once it is paid; a missing IPN alone is not proof of payment.');
         }
 
         if ($status->amount !== null && $amount > $status->amount) {
             throw GatewayException::fromResponse($this->name(),
                 "Refund refused: {$amount} paisa exceeds the captured {$status->amount} paisa for transaction [{$txnId}].");
         }
+        // Cumulative cap: partial refunds together must never exceed captured.
+        if ($status->amount !== null) {
+            $already = ClaimStore::getInt($this->refundLedgerKey($txnId));
+            if ($already + $amount > $status->amount) {
+                throw GatewayException::fromResponse($this->name(),
+                    "Refund refused: {$already} paisa already refunded of {$status->amount} captured for transaction [{$txnId}]; {$amount} more would exceed it.");
+            }
+        }
 
         return $status;
+    }
+
+    private function refundLedgerKey(string $txnId): string
+    {
+        return 'pakpay:refunded:'.$this->name().':'.$this->merchantFingerprint().':'.hash('sha256', $txnId);
+    }
+
+    /** Record a confirmed refund in the cumulative ledger. */
+    protected function recordRefund(string $txnId, int $amount): void
+    {
+        $ttl = (int) config('pakpay.refund_ledger_ttl', 31536000);
+        if ($ttl > 0 && $amount > 0) {
+            ClaimStore::putInt($this->refundLedgerKey($txnId), ClaimStore::getInt($this->refundLedgerKey($txnId)) + $amount, $ttl);
+        }
+    }
+
+    /** Claim checkout idempotency for direct checkoutFields()/checkoutForm() use. */
+    protected function claimCheckoutFields(PaymentRequest $request): void
+    {
+        if ($this->checkoutClaimHeld) {
+            return;
+        }
+        $this->claimIdempotency('checkout', $request->idempotencyKey ?? $request->orderId, $this->redirectTtl() * 60);
+    }
+
+    /** Run $fn with the checkout claim already held by beginCheckout(). */
+    protected function withCheckoutClaimHeld(callable $fn): mixed
+    {
+        $this->checkoutClaimHeld = true;
+        try {
+            return $fn();
+        } finally {
+            $this->checkoutClaimHeld = false;
+        }
+    }
+
+    /** Reject stale callbacks when pakpay.callback_max_age is set and a timestamp is present. @param array<string,mixed> $payload */
+    protected function assertCallbackFresh(array $payload): void
+    {
+        try {
+            $max = (int) config('pakpay.callback_max_age', 0);
+        } catch (\Throwable) {
+            return;
+        }
+        if ($max <= 0) {
+            return;
+        }
+        foreach (['timestamp', 'Timestamp', 'pp_TxnDateTime', 'ORDER_DATE', 'created_at'] as $k) {
+            $v = $payload[$k] ?? null;
+            if (! is_scalar($v) || (string) $v === '') {
+                continue;
+            }
+            $ts = is_numeric($v) ? (int) $v : strtotime((string) $v);
+            if ($ts !== false && $ts > 0 && abs(time() - $ts) > $max) {
+                throw SignatureVerificationException::replayDetected($this->name());
+            }
+
+            return;
+        }
+    }
+
+    /** Currency reported by gateway payload, if any. @param array<string,mixed> $payload */
+    protected function payloadCurrency(array $payload, ?string $fallback = 'PKR'): ?string
+    {
+        foreach (['currency', 'Currency', 'CURRENCY_CODE', 'currency_code', 'pp_TxnCurrency', 'data.currency'] as $k) {
+            $v = Arr::get($payload, $k);
+            if (is_string($v) && preg_match('/^[A-Za-z]{3}$/', trim($v))) {
+                return strtoupper(trim($v));
+            }
+        }
+
+        return $fallback;
     }
 
     /**
@@ -479,7 +566,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
     /**
      * Resolve the endpoint URL for the current mode.
      *
-     * @param string $key The endpoint key (e.g. "checkout", "wallet").
+     * @param  string  $key  The endpoint key (e.g. "checkout", "wallet").
      *
      * @throws GatewayException If the endpoint is not configured.
      */
@@ -534,14 +621,14 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      * travels inside the redirect URL, where it would end up in browser
      * history, proxy logs and Referer headers.
      *
-     * @param string                $action The hosted-checkout URL to POST to.
-     * @param array<string, string> $fields The signed form fields.
+     * @param  string  $action  The hosted-checkout URL to POST to.
+     * @param  array<string, string>  $fields  The signed form fields.
      */
     protected function hostedRedirect(string $action, array $fields): RedirectResponse
     {
         $token = (string) Str::uuid();
 
-        Cache::put(self::REDIRECT_CACHE_PREFIX . $token, [
+        Cache::put(self::REDIRECT_CACHE_PREFIX.$token, [
             'action' => $action,
             'fields' => $fields,
             'gateway' => $this->name(),
@@ -572,9 +659,9 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      * concatenation cannot tell field boundaries apart, so
      * `{a: "x", b: "y&z"}` and `{a: "x&y", b: "z"}` hash identically.
      *
-     * @param array<string, mixed>        $fields
-     * @param list<string>                $exclude   Field names to drop (e.g. the signature itself).
-     * @param callable(string): bool|null $keyFilter Optional predicate a field name must satisfy.
+     * @param  array<string, mixed>  $fields
+     * @param  list<string>  $exclude  Field names to drop (e.g. the signature itself).
+     * @param  callable(string): bool|null  $keyFilter  Optional predicate a field name must satisfy.
      */
     protected function signableString(array $fields, array $exclude = [], ?callable $keyFilter = null): string
     {
@@ -586,16 +673,16 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      * and joined with "&" — the unambiguous construction, because the field
      * name is part of the signed message.
      *
-     * @param array<string, mixed>        $fields
-     * @param list<string>                $exclude   Field names to drop (e.g. the signature itself).
-     * @param callable(string): bool|null $keyFilter Optional predicate a field name must satisfy.
+     * @param  array<string, mixed>  $fields
+     * @param  list<string>  $exclude  Field names to drop (e.g. the signature itself).
+     * @param  callable(string): bool|null  $keyFilter  Optional predicate a field name must satisfy.
      */
     protected function signablePairs(array $fields, array $exclude = [], ?callable $keyFilter = null): string
     {
         $pairs = [];
 
         foreach ($this->canonicalFields($fields, $exclude, $keyFilter) as $name => $value) {
-            $pairs[] = $name . '=' . $value;
+            $pairs[] = $name.'='.$value;
         }
 
         return implode('&', $pairs);
@@ -605,9 +692,9 @@ abstract class AbstractGatewayDriver implements GatewayDriver
      * Normalise a payload into the fields that take part in a signature:
      * scalar, non-empty, not excluded, sorted by name.
      *
-     * @param array<string, mixed>        $fields
-     * @param list<string>                $exclude
-     * @param callable(string): bool|null $keyFilter
+     * @param  array<string, mixed>  $fields
+     * @param  list<string>  $exclude
+     * @param  callable(string): bool|null  $keyFilter
      * @return array<string, string>
      */
     private function canonicalFields(array $fields, array $exclude = [], ?callable $keyFilter = null): array

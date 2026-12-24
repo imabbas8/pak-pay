@@ -8,6 +8,7 @@ declare(strict_types=1);
  */
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use PakPay\PakPay\DTOs\PaymentResult;
@@ -87,8 +88,8 @@ it('doctor warns when the cache store forgets between requests', function (): vo
 
     // expectsOutputToContain() only exists on Laravel 9+; capture the
     // output instead so this also runs on the Laravel 8 matrix line.
-    \Illuminate\Support\Facades\Artisan::call('pakpay:doctor');
-    $output = \Illuminate\Support\Facades\Artisan::output();
+    Artisan::call('pakpay:doctor');
+    $output = Artisan::output();
 
     expect($output)->toContain('forgets between requests')
         ->and($output)->toContain('duplicate IPN');

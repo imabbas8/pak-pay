@@ -893,7 +893,7 @@ kabhi chat, git ya browser mein mat rakho; sirf `.env` mein, server par.
 
 ## Har test kya check karta hai (test documentation)
 
-Poora suite (test count har release ke sath badalta hai, current count CI dekho) — PHP 8.0–8.4, Laravel 8–13
+Poora suite (test count har release ke sath badalta hai, current count CI dekho) — PHP 8.0–8.5, Laravel 8–13
 matrix par CI mein chalta hai. Demo keys + `Http::fake()` use hote hain:
 koi real paisa, koi live gateway call nahi.
 
@@ -929,7 +929,6 @@ Demo keys ke sath `php examples/demo-all-gateways.php` chalaya, ye result aya:
 | Safepay | webhook `paid=yes tracker=track_demo` | SHA512 webhook verify hota hai |
 | NayaPay | callback `paid=yes amount=49999` | Signed return verify hota hai |
 | PayFast | IPN `paid=yes amount=49999 paisa` | IPN signature verify, amount paisa mein |
-| Poora suite (us din ka run) | **179 passed, 410 assertions** | Har flow, har security check pass |
 | Laravel 8 / PHP 8.0 | **174 passed** (pichla run, local reproduce karke fix kiya) | Purani Laravel par bhi sab chalta hai |
 | Laravel 12 / PHP 8.3 | **174 passed** (pichla run) | Nayi Laravel par bhi sab chalta hai |
 
@@ -1129,7 +1128,7 @@ Yes — **Laravel 8 → 13 on PHP 8.0 → 8.4**. The package source deliberately
 avoids PHP 8.1-only syntax (native `enum`, `readonly` properties), so it
 installs cleanly on PHP 8.0 / Laravel 8; `$result->state` is a plain string
 constant (`PaymentState::PAID === 'paid'`). CI runs the 10-combination
-PHP 8.0–8.4 / Laravel 8–13 matrix (see `.github/workflows/tests.yml`).
+PHP 8.0–8.5 / Laravel 8–13 matrix (see `.github/workflows/tests.yml`).
 On Laravel 13, Guzzle 8 is allowed (`guzzlehttp/guzzle ^7.2 || ^8.0`) —
 that fix shipped in v2.5.2 after real Safepay sandbox testing.
 
@@ -1156,6 +1155,31 @@ use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\Customer;
 use PakPay\PakPay\Exceptions\PakPayException; // base exception to catch
 ```
+
+## Money-safety guards (audit fixes)
+
+- **Match before announce:** `PakPay::charge()` and
+  `PakPay::verifyCallback($request, $orderId, $amountPaisa, 'PKR')` throw
+  `PaymentMismatchException` on order/amount/currency mismatch **before**
+  `PaymentPaid` (and the WhatsApp receipt) fires. `callbackRoute()` takes an
+  `$expected` resolver returning `[orderId, amountPaisa, currency?]`.
+- **Cumulative refund cap:** confirmed partial refunds are ledgered per
+  merchant+transaction; together they can never exceed the captured amount
+  reported by `status()`. Facade: `PakPay::refund($txn,$amt,$key,paidAmount:$p,alreadyRefunded:$r)`.
+- **IPN-miss recovery:** `php artisan pakpay:reconcile jazzcash --txn=T123 --order=O-1 --amount=10000`
+  (or `--file=txns.txt`) confirms via `status()` and fires `PaymentPaid` once.
+- **Unknown is not failed:** unmapped gateway codes stay `unknown` and keep
+  their idempotency claim, so a retry cannot double-debit. Reconcile first.
+- **Profile events:** `PakPay::gateway('jazzcash', profile:'shop2')` fires
+  paid/failed/refunded events, logging and WhatsApp receipts like the facade.
+- **Durable idempotency:** set `PAKPAY_IDEMPOTENCY_STORE=database`, publish
+  `pakpay-migrations` and migrate — claims/replay/refund ledger survive cache
+  flush and work across servers. Replay window default is now 7 days;
+  `PAKPAY_CALLBACK_MAX_AGE` optionally rejects stale signed timestamps.
+- **No checkoutFields bypass:** direct `checkoutFields()`/`checkoutForm()`
+  calls claim checkout idempotency exactly like `checkout()`.
+- **Safepay token:** the passport token no longer travels in the redirect URL
+  PakPay hands out; it stays in the one-time server-side stash.
 
 ## Testing
 
@@ -1242,7 +1266,7 @@ composer require "orchestra/testbench:^6.0 || ^7.0 || ^8.0 || ^9.0 || ^10.0 || ^
 ```
 
 Testbench → Laravel map: `6.*`→8, `7.*`→9, `8.*`→10, `9.*`→11, `10.*`→12, `11.*`→13.
-CI (`.github/workflows/tests.yml`) runs the 10-combination PHP 8.0–8.4 / Laravel 8–13 matrix
+CI (`.github/workflows/tests.yml`) runs the 10-combination PHP 8.0–8.5 / Laravel 8–13 matrix
 automatically on every push/PR.
 
 **Verified locally** — the v2.0.0 suite (121 tests) was run against every
@@ -1338,7 +1362,7 @@ and `config/pakpay.php`. To validate against a live sandbox:
 
 **Debug Flow**
 
-- ✉️ Support: [support@debugflow.com](mailto:support@debugflow.com)
+- ✉️ Support: [imabbasaslam8@gmail.com](mailto:imabbasaslam8@gmail.com)
 
 ## Contributing
 
@@ -1355,7 +1379,7 @@ composer install
 composer test
 ```
 
-Every push and pull request runs the suite on **PHP 8.0–8.4 × Laravel 8–13**
+Every push and pull request runs the suite on **PHP 8.0–8.5 × Laravel 8–13**
 via [GitHub Actions](.github/workflows/tests.yml).
 
 ## License

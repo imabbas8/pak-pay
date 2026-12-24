@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use PakPay\PakPay\DTOs\Customer;
 use PakPay\PakPay\DTOs\PaymentRequest;
-use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\Events\PaymentPaid;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\PakPayException;
@@ -12,8 +13,6 @@ use PakPay\PakPay\Exceptions\ValidationException;
 use PakPay\PakPay\Facades\PakPay;
 use PakPay\PakPay\Support\Money;
 use PakPay\PakPay\Support\Redactor;
-use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Http;
 
 it('DTOs are immutable and JSON serializable', function (): void {
     $request = new PaymentRequest(amount: 15000, orderId: 'O1');

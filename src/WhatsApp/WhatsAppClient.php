@@ -71,7 +71,7 @@ final class WhatsAppClient
      * Send a pre-approved template message (the only kind Meta allows
      * outside the 24-hour window).
      *
-     * @param array<int, string|int> $params Body parameters in order: {{1}}, {{2}}, ...
+     * @param  array<int, string|int>  $params  Body parameters in order: {{1}}, {{2}}, ...
      */
     public function sendTemplate(string $to, string $template, string $language, array $params = []): bool
     {
@@ -118,10 +118,10 @@ final class WhatsAppClient
         $rs = self::formatRupees($amount);
 
         $body = $this->language() === 'en'
-            ? 'Assalam o Alaikum! ' . ($shop !== '' ? $shop . ' — ' : '')
-                . "your payment of Rs {$rs} is ready. Pay online here: {$url}"
-            : 'Assalam o Alaikum! ' . ($shop !== '' ? $shop . ' se ' : '')
-                . "aap ki Rs {$rs} ki payment tayyar hai. Online pay karne ke liye ye link kholein: {$url}";
+            ? 'Assalam o Alaikum! '.($shop !== '' ? $shop.' — ' : '')
+                ."your payment of Rs {$rs} is ready. Pay online here: {$url}"
+            : 'Assalam o Alaikum! '.($shop !== '' ? $shop.' se ' : '')
+                ."aap ki Rs {$rs} ki payment tayyar hai. Online pay karne ke liye ye link kholein: {$url}";
 
         return $this->sendText($to, $body);
     }
@@ -156,16 +156,16 @@ final class WhatsAppClient
 
             return $this->sendTemplate($to, $template, $code, [
                 $orderId,
-                'Rs ' . $rs,
+                'Rs '.$rs,
                 $gateway !== '' ? $gateway : 'PakPay',
             ]);
         }
 
         $body = $language === 'en'
             ? "Payment received. Thank you!\nOrder: {$orderId}\nAmount: Rs {$rs}"
-                . ($gateway !== '' ? "\nGateway: {$gateway}" : '')
+                .($gateway !== '' ? "\nGateway: {$gateway}" : '')
             : "Payment mil gayi hai. Shukriya!\nOrder: {$orderId}\nAmount: Rs {$rs}"
-                . ($gateway !== '' ? "\nGateway: {$gateway}" : '');
+                .($gateway !== '' ? "\nGateway: {$gateway}" : '');
 
         return $this->sendText($to, $body);
     }
@@ -180,9 +180,9 @@ final class WhatsAppClient
         $digits = preg_replace('/\D+/', '', trim($number)) ?? '';
 
         if (str_starts_with($digits, '0092')) {
-            $digits = '92' . substr($digits, 4);
+            $digits = '92'.substr($digits, 4);
         } elseif (str_starts_with($digits, '03') && strlen($digits) === 11) {
-            $digits = '92' . substr($digits, 1);
+            $digits = '92'.substr($digits, 1);
         }
 
         // E.164 without '+': 8–15 digits, never starting with 0.
@@ -203,18 +203,18 @@ final class WhatsAppClient
 
         $grouped = '';
         while (strlen($whole) > 3) {
-            $grouped = ',' . substr($whole, -3) . $grouped;
+            $grouped = ','.substr($whole, -3).$grouped;
             $whole = substr($whole, 0, -3);
         }
 
-        return ($negative ? '-' : '') . $whole . $grouped . '.' . $frac;
+        return ($negative ? '-' : '').$whole.$grouped.'.'.$frac;
     }
 
     /**
      * POST one message payload to the Graph API. Silent false when the
      * feature is off/unconfigured; false (never an exception) on failure.
      *
-     * @param array<string, mixed> $payload
+     * @param  array<string, mixed>  $payload
      */
     private function send(array $payload): bool
     {
@@ -224,7 +224,7 @@ final class WhatsAppClient
 
         $version = trim((string) config('pakpay.whatsapp.api_version', 'v21.0'));
         $version = $version !== '' ? trim($version, '/') : 'v21.0';
-        $url = 'https://graph.facebook.com/' . $version . '/' . $this->phoneNumberId() . '/messages';
+        $url = 'https://graph.facebook.com/'.$version.'/'.$this->phoneNumberId().'/messages';
         $timeout = (int) config('pakpay.whatsapp.timeout', 15);
 
         try {
@@ -265,11 +265,10 @@ final class WhatsAppClient
 
     private function withoutRedirects(PendingRequest $request): PendingRequest
     {
-        if (method_exists($request, 'withoutRedirecting')) {
-            return $request->withoutRedirecting();
-        }
-
-        return $request->withOptions(['allow_redirects' => false]);
+        // withoutRedirecting exists on Laravel 9+; withOptions covers 8.
+        return method_exists($request, 'withoutRedirecting') /* @phpstan-ignore function.alreadyNarrowedType */
+            ? $request->withoutRedirecting()
+            : $request->withOptions(['allow_redirects' => false]);
     }
 
     private function token(): string

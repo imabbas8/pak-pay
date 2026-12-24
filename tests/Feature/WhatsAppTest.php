@@ -50,7 +50,7 @@ function waEnable(array $overrides = []): void
 function waEnableBot(array $overrides = []): void
 {
     waEnable(array_merge(['bot_enabled' => true], $overrides));
-    require __DIR__ . '/../../routes/web.php';
+    require __DIR__.'/../../routes/web.php';
 }
 
 /** A Cloud API incoming-text-message webhook payload as raw JSON. */
@@ -82,7 +82,7 @@ function waSignedServer(string $json, string $secret = 'dummy-app-secret'): arra
 {
     return [
         'CONTENT_TYPE' => 'application/json',
-        'HTTP_X_HUB_SIGNATURE_256' => 'sha256=' . hash_hmac('sha256', $json, $secret),
+        'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $json, $secret),
     ];
 }
 
@@ -233,7 +233,7 @@ it('manager creates a payment link and sends it on WhatsApp', function (): void 
 it('listener queues a receipt only when a mobile is known', function (): void {
     waEnable();
     Queue::fake();
-    $listener = new SendWhatsAppReceipt();
+    $listener = new SendWhatsAppReceipt;
 
     $listener->handle(new PaymentPaid(waPaidResult()));
     Queue::assertNothingPushed();

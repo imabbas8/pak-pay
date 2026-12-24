@@ -34,8 +34,7 @@ final class SendWhatsAppReceiptJob implements ShouldQueue
         public int $amount,
         public string $gateway = '',
         public ?string $language = null,
-    ) {
-    }
+    ) {}
 
     public function handle(WhatsAppClient $client): void
     {
@@ -54,7 +53,7 @@ final class SendWhatsAppReceiptJob implements ShouldQueue
         if (! $sent) {
             // Let the queue retry with backoff (details already logged,
             // redacted, by the client).
-            throw new RuntimeException('WhatsApp receipt could not be sent for order ' . $this->orderId . '.');
+            throw new RuntimeException('WhatsApp receipt could not be sent for order '.$this->orderId.'.');
         }
     }
 }

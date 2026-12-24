@@ -1,9 +1,13 @@
 <?php
+
 declare(strict_types=1);
+
 namespace PakPay\PakPay\Console;
+
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use PakPay\PakPay\PakPayManager;
+
 /**
  * php artisan pakpay:doctor — checks mode, default gateway, per-gateway keys,
  * return URLs, endpoints and cache, and reports problems in plain words.
@@ -12,7 +16,9 @@ use PakPay\PakPay\PakPayManager;
 final class DoctorCommand extends Command
 {
     protected $signature = 'pakpay:doctor';
+
     protected $description = 'Check PakPay configuration: mode, keys, return URLs, endpoints, cache';
+
     public function handle(): int
     {
         $problems = 0;
@@ -23,11 +29,11 @@ final class DoctorCommand extends Command
             $problems++;
             $mode = 'sandbox';
         } else {
-            $this->info("Mode: {$mode}" . ($mode === 'production' ? ' (real money)' : ''));
+            $this->info("Mode: {$mode}".($mode === 'production' ? ' (real money)' : ''));
         }
         $defaultRaw = config('pakpay.default', 'jazzcash');
         $default = is_string($defaultRaw) ? PakPayManager::normaliseGatewayName($defaultRaw) : '';
-        $this->info('Default gateway: ' . ($default !== '' ? $default : '(not set)'));
+        $this->info('Default gateway: '.($default !== '' ? $default : '(not set)'));
         if ($default === '') {
             $this->error('PAKPAY_GATEWAY is not set. Set it to one of: jazzcash, easypaisa, safepay, nayapay, payfast.');
             $problems++;
@@ -43,7 +49,7 @@ final class DoctorCommand extends Command
             try {
                 app(PakPayManager::class)->gateway($default);
             } catch (\Throwable $e) {
-                $this->error("Default gateway [{$default}] cannot be resolved: " . $e->getMessage());
+                $this->error("Default gateway [{$default}] cannot be resolved: ".$e->getMessage());
                 $problems++;
             }
         }
@@ -118,8 +124,8 @@ final class DoctorCommand extends Command
             $this->warn('[jazzcash] hosted_send_password is ON in production — pp_Password will be visible in the browser page source.');
             $problems++;
         }
-        $this->info('PHP: ' . PHP_VERSION . ' · Laravel: ' . app()->version()
-            . ' (PakPay supports PHP 8.0-8.4, Laravel 8-13)');
+        $this->info('PHP: '.PHP_VERSION.' · Laravel: '.app()->version()
+            .' (PakPay supports PHP 8.0-8.4, Laravel 8-13)');
         $store = (string) config('cache.default', '');
         if (in_array($store, ['array', 'null'], true)) {
             // Array/null cache forgets between requests: replay + idempotency
@@ -130,20 +136,21 @@ final class DoctorCommand extends Command
             }
         }
         $replayTtl = (int) config('pakpay.callback_replay_ttl', 86400);
-        $this->info('Callback replay window: ' . ($replayTtl > 0 ? $replayTtl . 's' : 'OFF')
-            . ' · duplicate IPN: ' . (config('pakpay.callback_duplicate_ack', true) ? 'acknowledged flagged duplicate' : 'rejected'));
+        $this->info('Callback replay window: '.($replayTtl > 0 ? $replayTtl.'s' : 'OFF')
+            .' · duplicate IPN: '.(config('pakpay.callback_duplicate_ack', true) ? 'acknowledged flagged duplicate' : 'rejected'));
         try {
             Cache::put('pakpay:doctor', 'ok', 10);
             $ok = Cache::pull('pakpay:doctor') === 'ok';
-            $this->info('Cache: ' . ($ok ? 'working (idempotency + redirect stash need it)' : 'NOT working'));
+            $this->info('Cache: '.($ok ? 'working (idempotency + redirect stash need it)' : 'NOT working'));
             if (! $ok) {
                 $problems++;
             }
         } catch (\Throwable $e) {
-            $this->error('Cache: failed — ' . $e->getMessage());
+            $this->error('Cache: failed — '.$e->getMessage());
             $problems++;
         }
         $this->info($problems === 0 ? 'PakPay looks ready.' : "Found {$problems} problem(s) to fix.");
+
         return $problems === 0 ? self::SUCCESS : self::FAILURE;
     }
 }

@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\Tests;
 
-use PakPay\PakPay\PakPayServiceProvider;
+use Illuminate\Foundation\Application;
 use Orchestra\Testbench\TestCase as Orchestra;
+use PakPay\PakPay\PakPayServiceProvider;
 
 /**
  * Base test case wiring the package into a Testbench Laravel app.
@@ -15,7 +16,7 @@ abstract class TestCase extends Orchestra
     /**
      * Register the package service provider.
      *
-     * @param \Illuminate\Foundation\Application $app
+     * @param  Application  $app
      * @return array<int, class-string>
      */
     protected function getPackageProviders($app): array
@@ -28,7 +29,7 @@ abstract class TestCase extends Orchestra
     /**
      * Provide deterministic gateway config for tests.
      *
-     * @param \Illuminate\Foundation\Application $app
+     * @param  Application  $app
      */
     protected function defineEnvironment($app): void
     {

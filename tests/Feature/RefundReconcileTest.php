@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use PakPay\PakPay\Exceptions\DuplicatePaymentException;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Facades\PakPay;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 
 /*
  * Muhiminul's question: refund when the IPN never arrived but the gateway

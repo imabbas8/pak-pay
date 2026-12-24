@@ -22,7 +22,7 @@ class PaymentMismatchException extends PakPayException
     ): self {
         return new self(sprintf(
             'Payment does not match the expected order: expected order [%s] amount [%d] paisa, '
-            . 'gateway reported order [%s] amount [%s] paisa. Do not fulfil this order.',
+            .'gateway reported order [%s] amount [%s] paisa. Do not fulfil this order.',
             $expectedOrderId,
             $expectedAmount,
             $actualOrderId ?? 'missing',

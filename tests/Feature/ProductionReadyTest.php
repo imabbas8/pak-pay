@@ -164,7 +164,7 @@ it('config parses boolean env values and clamps numeric values', function (): vo
     putenv('PAYFAST_SANDBOX_API_URL');
 
     try {
-        $config = require __DIR__ . '/../../config/pakpay.php';
+        $config = require __DIR__.'/../../config/pakpay.php';
     } finally {
         foreach (array_keys($keys) as $key) {
             unset($_ENV[$key], $_SERVER[$key]);

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\Drivers;
 
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use PakPay\PakPay\DTOs\CheckoutSession;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\DTOs\PaymentStatus;
@@ -11,8 +14,6 @@ use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 
 /**
  * NayaPay (Arc) gateway driver — hosted checkout / redirect (embed) only.
@@ -55,27 +56,25 @@ final class NayaPayDriver extends AbstractGatewayDriver
         return $this->beginCheckout($request)->redirect;
     }
 
-    public function beginCheckout(PaymentRequest $request): \PakPay\PakPay\DTOs\CheckoutSession
+    public function beginCheckout(PaymentRequest $request): CheckoutSession
     {
         $this->assertValidRequest($request);
-
-        $fields = $this->checkoutFields($request);
-        $action = $this->endpoint('checkout');
 
         $claim = $this->claimIdempotency(
             'checkout',
             $request->idempotencyKey ?? $request->orderId,
             $this->redirectTtl() * 60
         );
-
         try {
+            $fields = $this->withCheckoutClaimHeld(fn () => $this->checkoutFields($request));
+            $action = $this->endpoint('checkout');
             $redirect = $this->hostedRedirect($action, $fields);
         } catch (\Throwable $e) {
             $this->releaseIdempotency($claim);
             throw $e;
         }
 
-        return new \PakPay\PakPay\DTOs\CheckoutSession(
+        return new CheckoutSession(
             redirect: $redirect,
             transactionId: $fields['order_id'] ?? $request->orderId,
             gateway: $this->name(),
@@ -90,15 +89,17 @@ final class NayaPayDriver extends AbstractGatewayDriver
      */
     public function checkoutFields(PaymentRequest $request): array
     {
+        $this->assertValidRequest($request);
+        $this->claimCheckoutFields($request);
         // VERIFY exact field names with the NayaPay Arc integration guide.
         $fields = array_filter([
             'merchant_id' => $this->requireConfig('merchant_id'),
             'order_id' => $request->orderId,
             'amount' => (string) $request->amount,
             'currency' => $request->currency,
-            'description' => $request->description ?? ('Order ' . $request->orderId),
+            'description' => $request->description ?? ('Order '.$request->orderId),
             'return_url' => $request->returnUrl ?? $this->requireConfig('return_url'),
-        ], static fn ($v): bool => $v !== null && $v !== '');
+        ], static fn ($v): bool => $v !== '');
 
         $fields[self::SIGNATURE_FIELD] = $this->computeSignature($fields);
 
@@ -141,6 +142,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
+        $this->assertCallbackFresh($payload);
         $duplicate = $this->assertCallbackNotReplayed($provided);
 
         $statusValue = (string) ($payload['status'] ?? $payload['transaction_status'] ?? '');
@@ -157,6 +159,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
             message: isset($payload['message']) ? (string) $payload['message'] : null,
             raw: $payload,
             duplicate: $duplicate,
+            currency: $this->payloadCurrency($payload),
         );
     }
 
@@ -167,7 +170,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
     {
         $this->assertTransactionId($txnId);
 
-        $response = $this->gatewayCall(fn () => $this->http()->withHeaders(['Authorization' => 'Bearer ' . $this->requireConfig('api_key')])
+        $response = $this->gatewayCall(fn () => $this->http()->withHeaders(['Authorization' => 'Bearer '.$this->requireConfig('api_key')])
             ->acceptJson()
             ->get($this->endpoint('status'), ['order_id' => $txnId]), 'status inquiry', retryable: true);
 
@@ -186,6 +189,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
             gatewayCode: $statusValue !== '' ? $statusValue : null,
             message: isset($data['message']) ? (string) $data['message'] : null,
             raw: $data,
+            currency: $this->payloadCurrency($data),
         );
     }
 
@@ -201,7 +205,7 @@ final class NayaPayDriver extends AbstractGatewayDriver
      * // VERIFY the exact signing scheme with the NayaPay Arc docs and align
      * this construction with what NayaPay expects and sends.
      *
-     * @param array<string, mixed> $fields
+     * @param  array<string, mixed>  $fields
      */
     public function computeSignature(array $fields): string
     {

@@ -7,7 +7,6 @@ namespace PakPay\PakPay\DTOs;
 use DateTimeImmutable;
 use Illuminate\Support\Arr;
 use JsonSerializable;
-
 use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\ValidationException;
 use PakPay\PakPay\Support\Redactor;
@@ -15,17 +14,28 @@ use PakPay\PakPay\Support\Redactor;
 /**
  * Immutable snapshot of a transaction's current status, returned by status().
  */
+/**
+ * @property-read string $state
+ * @property-read string $transactionId
+ * @property-read ?int $amount
+ * @property-read ?string $gatewayCode
+ * @property-read ?string $message
+ * @property-read array $raw
+ * @property-read ?string $gateway
+ * @property-read ?DateTimeImmutable $createdAt
+ * @property-read ?string $currency
+ */
 final class PaymentStatus implements JsonSerializable
 {
     use ImmutableDto;
 
     /**
-     * @param string               $state        Normalised payment state (a PaymentState::* constant).
-     * @param string               $transactionId The gateway transaction id queried.
-     * @param int|null             $amount       Amount in paisa, if reported.
-     * @param string|null          $gatewayCode  The raw gateway status code.
-     * @param string|null          $message      Human-readable gateway message.
-     * @param array<string, mixed> $raw          The full raw gateway payload for auditing.
+     * @param  string  $state  Normalised payment state (a PaymentState::* constant).
+     * @param  string  $transactionId  The gateway transaction id queried.
+     * @param  int|null  $amount  Amount in paisa, if reported.
+     * @param  string|null  $gatewayCode  The raw gateway status code.
+     * @param  string|null  $message  Human-readable gateway message.
+     * @param  array<string, mixed>  $raw  The full raw gateway payload for auditing.
      */
     public function __construct(
         private string $state,
@@ -36,6 +46,7 @@ final class PaymentStatus implements JsonSerializable
         private array $raw = [],
         private ?string $gateway = null,
         private ?DateTimeImmutable $createdAt = null,
+        private ?string $currency = null,
     ) {
         if (! in_array($state, PaymentState::all(), true)) {
             throw new ValidationException("PaymentStatus state [{$state}] is not a valid PaymentState.");
@@ -43,7 +54,8 @@ final class PaymentStatus implements JsonSerializable
         if ($amount !== null && $amount < 0) {
             throw new ValidationException('PaymentStatus amount must not be negative.');
         }
-        $this->createdAt = $createdAt ?? new DateTimeImmutable();
+        $this->currency = $currency !== null && trim($currency) !== '' ? strtoupper(trim($currency)) : null;
+        $this->createdAt = $createdAt ?? new DateTimeImmutable;
     }
 
     /**
@@ -89,6 +101,7 @@ final class PaymentStatus implements JsonSerializable
             'message' => $this->message,
             'raw' => Redactor::redact($this->raw),
             'gateway' => $this->gateway,
+            'currency' => $this->currency,
             'created_at' => $this->createdAt?->format(DATE_ATOM),
         ];
     }
