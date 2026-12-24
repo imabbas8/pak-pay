@@ -97,12 +97,12 @@ final class WhatsAppWebhookController
         $secret = trim((string) config('pakpay.whatsapp.app_secret', ''));
 
         if ($secret === '') {
-            // No secret configured = cannot verify. Allowed so the bot can
-            // be tried out, but set WHATSAPP_APP_SECRET in production:
-            // without it anyone who finds the URL can fake commands.
+            // No secret configured = cannot verify, so fail closed:
+            // without WHATSAPP_APP_SECRET anyone who finds the URL could
+            // fake commands. Set the secret to use the bot.
             Log::warning('pakpay.whatsapp.webhook_without_app_secret');
 
-            return true;
+            return false;
         }
 
         $header = trim((string) $request->header('X-Hub-Signature-256', ''));
@@ -123,9 +123,16 @@ final class WhatsAppWebhookController
         $messages = [];
 
         foreach ((array) ($payload['entry'] ?? []) as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
             foreach ((array) ($entry['changes'] ?? []) as $change) {
+                if (! is_array($change) || ! is_array($change['value'] ?? null)) {
+                    continue;
+                }
                 foreach ((array) ($change['value']['messages'] ?? []) as $message) {
-                    if (! is_array($message) || ($message['type'] ?? '') !== 'text') {
+                    if (! is_array($message) || ($message['type'] ?? '') !== 'text'
+                        || ! is_array($message['text'] ?? null)) {
                         continue;
                     }
 

@@ -6,7 +6,6 @@ namespace PakPay\PakPay\Jobs;
 
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use PakPay\PakPay\WhatsApp\WhatsAppClient;
 use RuntimeException;
@@ -20,7 +19,6 @@ use RuntimeException;
  */
 final class SendWhatsAppReceiptJob implements ShouldQueue
 {
-    use Dispatchable;
     use InteractsWithQueue;
     use Queueable;
 

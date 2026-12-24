@@ -258,14 +258,17 @@ it('provider registers the receipt listener only when WhatsApp is enabled', func
 
 it('receipt job sends, retries on failure, and no-ops when disabled', function (): void {
     waEnable();
-    Http::fake(['graph.facebook.com/*' => Http::response([], 200)]);
+    // One fake with a sequence: a second Http::fake() would not replace
+    // the first stub, so the failure response would never be served.
+    Http::fake(['graph.facebook.com/*' => Http::sequence()
+        ->push([], 200)
+        ->push(['error' => ['code' => 131047]], 400)]);
     $job = new SendWhatsAppReceiptJob('03001234567', 'ORDER-1', 150000, 'jazzcash');
 
     expect($job->tries)->toBe(3)->and($job->backoff)->toBe([10, 60, 300]);
     $job->handle(app(WhatsAppClient::class));
     Http::assertSentCount(1);
 
-    Http::fake(['graph.facebook.com/*' => Http::response(['error' => ['code' => 131047]], 400)]);
     expect(fn () => $job->handle(app(WhatsAppClient::class)))
         ->toThrow(RuntimeException::class);
 
@@ -303,6 +306,17 @@ it('bot rejects a POST with a bad signature', function (): void {
     $json = waPayload('help');
 
     $this->call('POST', '/pakpay/whatsapp/webhook', [], [], [], waSignedServer($json, 'wrong-secret'), $json)
+        ->assertForbidden();
+
+    Http::assertNothingSent();
+});
+
+it('bot rejects a POST when no app secret is configured', function (): void {
+    waEnableBot(['app_secret' => null]);
+    Http::fake();
+    $json = waPayload('help');
+
+    $this->call('POST', '/pakpay/whatsapp/webhook', [], [], [], waSignedServer($json), $json)
         ->assertForbidden();
 
     Http::assertNothingSent();

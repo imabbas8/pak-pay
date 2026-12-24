@@ -87,7 +87,7 @@ return [
     */
 
     'whatsapp' => [
-        'enabled' => env('PAKPAY_WHATSAPP_ENABLED', false),
+        'enabled' => filter_var(env('PAKPAY_WHATSAPP_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
 
         // Permanent access token + phone number id from your Meta app
         // (WhatsApp > API Setup). The phone number id is NOT the number
@@ -123,7 +123,7 @@ return [
         // Command bot webhook. The route is only registered when
         // bot_enabled is true. Point Meta's webhook at
         // https://your-app.example/<webhook_path>.
-        'bot_enabled' => env('PAKPAY_WHATSAPP_BOT_ENABLED', false),
+        'bot_enabled' => filter_var(env('PAKPAY_WHATSAPP_BOT_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
         'webhook_path' => env('WHATSAPP_WEBHOOK_PATH', 'pakpay/whatsapp/webhook'),
         // Requests per minute per IP on the webhook route (throttle).
         'webhook_rate_limit' => (int) env('WHATSAPP_WEBHOOK_RATE_LIMIT', 60),

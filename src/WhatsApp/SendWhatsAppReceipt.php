@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PakPay\PakPay\WhatsApp;
 
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\Events\PaymentPaid;
 use PakPay\PakPay\Jobs\SendWhatsAppReceiptJob;
@@ -65,10 +66,10 @@ final class SendWhatsAppReceipt
 
             $queue = trim((string) config('pakpay.whatsapp.queue', ''));
             if ($queue !== '') {
-                $job->onQueue($queue);
+                Queue::pushOn($queue, $job);
+            } else {
+                Queue::push($job);
             }
-
-            dispatch($job);
         } catch (Throwable $e) {
             Log::warning('pakpay.whatsapp.receipt_dispatch_failed', [
                 'order_id' => $orderId,
