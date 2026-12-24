@@ -170,7 +170,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
         foreach (['return_url', 'cancel_url'] as $key) {
             $url = $key === 'return_url'
                 ? ($request->returnUrl ?? $this->config('return_url'))
-                : $this->config('cancel_url');
+                : ($request->cancelUrl ?? $this->config('cancel_url'));
 
             if ($url !== null && $url !== '') {
                 $this->assertSafeUrl($url, $key);
@@ -232,7 +232,11 @@ abstract class AbstractGatewayDriver implements GatewayDriver
 
         // withOptions() instead of connectTimeout(): the latter only exists
         // on Laravel 9+, this package still supports Laravel 8.
+        // withoutRedirecting: a gateway API call must never silently follow
+        // a 3xx to another host with our credentials/headers attached; a
+        // redirect response is surfaced to the caller as-is instead.
         return Http::timeout($timeout > 0 ? $timeout : 30)
+            ->withoutRedirecting()
             ->withOptions(['connect_timeout' => $connect > 0 ? $connect : 10]);
     }
 
@@ -364,7 +368,11 @@ abstract class AbstractGatewayDriver implements GatewayDriver
             return false;
         }
 
-        $key = 'pakpay:callback:' . $this->name() . ':' . $this->merchantFingerprint() . ':' . hash('sha256', $signature);
+        // Normalise case/whitespace: gateways compare hex signatures
+        // case-insensitively, so the replay record must too — otherwise
+        // re-delivering the same callback in lower case bypasses dedup.
+        $key = 'pakpay:callback:' . $this->name() . ':' . $this->merchantFingerprint()
+            . ':' . hash('sha256', strtolower(trim($signature)));
 
         if (Cache::add($key, true, now()->addSeconds($ttl))) {
             return false;
@@ -426,6 +434,28 @@ abstract class AbstractGatewayDriver implements GatewayDriver
         }
 
         return $status;
+    }
+
+    /**
+     * Strictly parse a gateway-reported integer amount (paisa).
+     *
+     * A plain (int) cast truncates "15000.99" to 15000 and turns "abc"
+     * into 0 — both silently wrong money. Only a non-negative integer
+     * (int, or digit string within a sane bound) is accepted; anything
+     * else is unknown (null), never a guessed amount.
+     */
+    protected function parseIntegerAmount(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value >= 0 ? $value : null;
+        }
+
+        if (is_string($value) && preg_match('/^\d+$/', trim($value)) === 1
+            && strlen(ltrim(trim($value), '0')) <= 15) {
+            return (int) trim($value);
+        }
+
+        return null;
     }
 
     /**
@@ -517,7 +547,10 @@ abstract class AbstractGatewayDriver implements GatewayDriver
             'gateway' => $this->name(),
         ], now()->addMinutes($this->redirectTtl()));
 
-        return new RedirectResponse(route('pakpay.redirect', ['token' => $token]));
+        $routeName = config('pakpay.route.name', 'pakpay.redirect');
+        $routeName = is_string($routeName) && trim($routeName) !== '' ? trim($routeName) : 'pakpay.redirect';
+
+        return new RedirectResponse(route($routeName, ['token' => $token]));
     }
 
     /**

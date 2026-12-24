@@ -6,6 +6,8 @@ namespace PakPay\PakPay\DTOs;
 
 use DateTimeImmutable;
 use Illuminate\Support\Arr;
+use PakPay\PakPay\Exceptions\ValidationException;
+use PakPay\PakPay\Support\Redactor;
 use JsonSerializable;
 
 /**
@@ -35,6 +37,9 @@ final class RefundResult implements JsonSerializable
         private ?string $gateway = null,
         private ?DateTimeImmutable $createdAt = null,
     ) {
+        if ($amount !== null && $amount < 0) {
+            throw new ValidationException('RefundResult amount must not be negative.');
+        }
         $this->createdAt = $createdAt ?? new DateTimeImmutable();
     }
 
@@ -64,7 +69,7 @@ final class RefundResult implements JsonSerializable
             'amount' => $this->amount,
             'gateway_code' => $this->gatewayCode,
             'message' => $this->message,
-            'raw' => $this->raw,
+            'raw' => Redactor::redact($this->raw),
             'gateway' => $this->gateway,
             'created_at' => $this->createdAt?->format(DATE_ATOM),
         ];

@@ -192,7 +192,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
             orderId: $request->orderId,
             // Only the amount the gateway itself reported; never echo the
             // requested amount back as if the gateway had confirmed it.
-            amount: isset($data['pp_Amount']) ? (int) $data['pp_Amount'] : null,
+            amount: $this->parseIntegerAmount($data['pp_Amount'] ?? null),
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['pp_ResponseMessage']) ? (string) $data['pp_ResponseMessage'] : null,
             raw: $data,
@@ -240,7 +240,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
             state: $success ? PaymentState::PAID : PaymentState::FAILED,
             transactionId: isset($payload['pp_TxnRefNo']) ? (string) $payload['pp_TxnRefNo'] : null,
             orderId: isset($payload['pp_BillReference']) ? (string) $payload['pp_BillReference'] : null,
-            amount: isset($payload['pp_Amount']) ? (int) $payload['pp_Amount'] : null,
+            amount: $this->parseIntegerAmount($payload['pp_Amount'] ?? null),
             gatewayCode: $code !== '' ? $code : null,
             message: isset($payload['pp_ResponseMessage']) ? (string) $payload['pp_ResponseMessage'] : null,
             raw: $payload,
@@ -324,7 +324,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
             gateway: $this->name(),
             state: $this->mapState($code, (string) ($data['pp_Status'] ?? '')),
             transactionId: $txnId,
-            amount: isset($data['pp_Amount']) ? (int) $data['pp_Amount'] : null,
+            amount: $this->parseIntegerAmount($data['pp_Amount'] ?? null),
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['pp_ResponseMessage']) ? (string) $data['pp_ResponseMessage'] : null,
             raw: $data,

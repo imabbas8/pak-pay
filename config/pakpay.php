@@ -41,12 +41,12 @@ return [
     */
 
     'route' => [
-        'enabled' => env('PAKPAY_ROUTE_ENABLED', true),
+        'enabled' => filter_var(env('PAKPAY_ROUTE_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
         'prefix' => env('PAKPAY_ROUTE_PREFIX', 'pakpay'),
         'middleware' => ['web'],
         'name' => env('PAKPAY_ROUTE_NAME', 'pakpay.redirect'),
         // Requests per minute per IP on the one-time redirect route.
-        'rate_limit' => (int) env('PAKPAY_ROUTE_RATE_LIMIT', 30),
+        'rate_limit' => max(0, (int) env('PAKPAY_ROUTE_RATE_LIMIT', 30)),
     ],
 
     /*
@@ -61,7 +61,7 @@ return [
     */
 
     'logging' => [
-        'enabled' => env('PAKPAY_LOGGING', false),
+        'enabled' => filter_var(env('PAKPAY_LOGGING', false), FILTER_VALIDATE_BOOLEAN),
         'channel' => env('PAKPAY_LOG_CHANNEL'),
     ],
 
@@ -77,7 +77,7 @@ return [
     |
     */
 
-    'redirect_ttl' => (int) env('PAKPAY_REDIRECT_TTL', 10),
+    'redirect_ttl' => max(0, (int) env('PAKPAY_REDIRECT_TTL', 10)),
 
     /*
     |--------------------------------------------------------------------------
@@ -96,16 +96,16 @@ return [
     |
     */
 
-    'idempotency_ttl' => (int) env('PAKPAY_IDEMPOTENCY_TTL', 86400),
+    'idempotency_ttl' => max(0, (int) env('PAKPAY_IDEMPOTENCY_TTL', 86400)),
 
-    'callback_replay_ttl' => (int) env('PAKPAY_CALLBACK_REPLAY_TTL', 86400),
+    'callback_replay_ttl' => max(0, (int) env('PAKPAY_CALLBACK_REPLAY_TTL', 86400)),
 
     // Gateways re-deliver IPN/webhooks until they get a 200. When true
     // (default) a duplicate delivery returns a PaymentResult flagged
     // duplicate=true / isDuplicate() so your handler can acknowledge it
     // WITHOUT fulfilling twice, and no paid/failed event fires again.
     // Set false for strict rejection (SignatureVerificationException).
-    'callback_duplicate_ack' => env('PAKPAY_CALLBACK_DUPLICATE_ACK', true),
+    'callback_duplicate_ack' => filter_var(env('PAKPAY_CALLBACK_DUPLICATE_ACK', true), FILTER_VALIDATE_BOOLEAN),
 
     /*
     |--------------------------------------------------------------------------
@@ -119,11 +119,11 @@ return [
     |
     */
 
-    'http_timeout' => (int) env('PAKPAY_HTTP_TIMEOUT', 30),
+    'http_timeout' => max(0, (int) env('PAKPAY_HTTP_TIMEOUT', 30)),
 
-    'http_connect_timeout' => (int) env('PAKPAY_HTTP_CONNECT_TIMEOUT', 10),
+    'http_connect_timeout' => max(0, (int) env('PAKPAY_HTTP_CONNECT_TIMEOUT', 10)),
 
-    'http_retries' => (int) env('PAKPAY_HTTP_RETRIES', 2),
+    'http_retries' => max(0, (int) env('PAKPAY_HTTP_RETRIES', 2)),
 
     /*
     |--------------------------------------------------------------------------
@@ -167,11 +167,11 @@ return [
             // set this true if your JazzCash Hosted Checkout integration truly
             // requires pp_Password in the form. The direct wallet charge()
             // always sends it server-to-server (safe) regardless of this flag.
-            'hosted_send_password' => env('JAZZCASH_HOSTED_SEND_PASSWORD', false),
+            'hosted_send_password' => filter_var(env('JAZZCASH_HOSTED_SEND_PASSWORD', false), FILTER_VALIDATE_BOOLEAN),
 
             // How long the customer has to complete a transaction
             // (pp_TxnExpiryDateTime). // VERIFY the window JazzCash allows.
-            'txn_expiry_minutes' => (int) env('JAZZCASH_TXN_EXPIRY_MINUTES', 60),
+            'txn_expiry_minutes' => max(0, (int) env('JAZZCASH_TXN_EXPIRY_MINUTES', 60)),
 
             'endpoints' => [
                 // VERIFY against official JazzCash docs (Sandbox / Live portals).
@@ -224,7 +224,7 @@ return [
             // How long (seconds) a delivered webhook signature is remembered so
             // a re-delivery is rejected as a replay. Lower it if you depend on
             // Safepay retrying a webhook your app failed to process.
-            'webhook_dedup_ttl' => (int) env('SAFEPAY_WEBHOOK_DEDUP_TTL', 86400),
+            'webhook_dedup_ttl' => max(0, (int) env('SAFEPAY_WEBHOOK_DEDUP_TTL', 86400)),
             'return_url' => env('SAFEPAY_RETURN_URL'),
             'cancel_url' => env('SAFEPAY_CANCEL_URL'),
             'currency' => env('SAFEPAY_CURRENCY', 'PKR'),
@@ -285,13 +285,16 @@ return [
             // disable this if your merchant account has no status API
             // access, and understand that callback states are then
             // unauthenticated.
-            'callback_confirm_status' => env('PAYFAST_CALLBACK_CONFIRM_STATUS', true),
+            'callback_confirm_status' => filter_var(env('PAYFAST_CALLBACK_CONFIRM_STATUS', true), FILTER_VALIDATE_BOOLEAN),
             // Base URLs issued at onboarding; demo/sandbox values come from
             // your PayFast merchant account, never hardcode real keys here.
+            // Sandbox deliberately has NO default: defaulting it to the
+            // production host would send "sandbox" test payments to the
+            // live gateway. Set PAYFAST_SANDBOX_*_URL from your account.
             'endpoints' => [
                 'sandbox' => [
-                    'api' => env('PAYFAST_SANDBOX_API_URL', 'https://ipg1.apps.net.pk/Ecommerce/api/Transaction'),
-                    'checkout' => env('PAYFAST_SANDBOX_CHECKOUT_URL', 'https://ipg1.apps.net.pk/Ecommerce/api/Transaction/PostTransaction'),
+                    'api' => env('PAYFAST_SANDBOX_API_URL'),
+                    'checkout' => env('PAYFAST_SANDBOX_CHECKOUT_URL'),
                 ],
                 'production' => [
                     'api' => env('PAYFAST_API_URL', 'https://ipg1.apps.net.pk/Ecommerce/api/Transaction'),

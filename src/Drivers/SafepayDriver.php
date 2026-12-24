@@ -152,7 +152,7 @@ final class SafepayDriver extends AbstractGatewayDriver
     /**
      * {@inheritDoc}
      *
-     * Verifies a Safepay webhook: HMAC-SHA256 over the raw body, constant-time
+     * Verifies a Safepay webhook: HMAC-SHA512 over the raw body, constant-time
      * comparison, plus a timestamp replay window when the header is present.
      */
     public function verifyCallback(Request $request): PaymentResult
@@ -177,13 +177,21 @@ final class SafepayDriver extends AbstractGatewayDriver
 
         $statusValue = (string) (Arr::get($payload, 'data.state')
             ?? Arr::get($payload, 'data.status')
-            ?? Arr::get($payload, 'type')
             ?? '');
 
-        if (Arr::get($payload, 'data.success') === true || $statusValue === 'payment.succeeded') {
-            $statusValue = 'TRACKER_ENDED';
-        } elseif (Arr::get($payload, 'data.success') === false || $statusValue === 'payment.failed') {
-            $statusValue = 'TRACKER_FAILED';
+        // The tracker state is the source of truth. A stray success flag
+        // must never override it (success=true on a TRACKER_FAILED event
+        // is not a paid payment); the flag / event type is only a
+        // fallback when no mappable state was sent.
+        if ($statusValue === '' || $this->mapState($statusValue) === PaymentState::UNKNOWN) {
+            $type = (string) (Arr::get($payload, 'type') ?? '');
+            if (Arr::get($payload, 'data.success') === true || $type === 'payment.succeeded') {
+                $statusValue = 'TRACKER_ENDED';
+            } elseif (Arr::get($payload, 'data.success') === false || $type === 'payment.failed') {
+                $statusValue = 'TRACKER_FAILED';
+            } elseif ($statusValue === '') {
+                $statusValue = $type;
+            }
         }
 
         $state = $this->mapState($statusValue);
@@ -194,7 +202,7 @@ final class SafepayDriver extends AbstractGatewayDriver
             state: $state,
             transactionId: (string) (Arr::get($payload, 'data.tracker') ?? Arr::get($payload, 'data.token') ?? '') ?: null,
             orderId: Arr::get($payload, 'data.order_id') !== null ? (string) Arr::get($payload, 'data.order_id') : null,
-            amount: Arr::get($payload, 'data.amount') !== null ? (int) Arr::get($payload, 'data.amount') : null,
+            amount: $this->parseIntegerAmount(Arr::get($payload, 'data.amount')),
             gatewayCode: $statusValue !== '' ? $statusValue : null,
             message: Arr::get($payload, 'data.message') !== null ? (string) Arr::get($payload, 'data.message') : null,
             raw: $payload,
@@ -241,9 +249,16 @@ final class SafepayDriver extends AbstractGatewayDriver
         // a success, and reporting it as one would strand the customer.
         $stateValue = (string) (Arr::get($data, 'data.state') ?? Arr::get($data, 'data.status') ?? '');
         $state = $stateValue === '' ? null : $this->mapState($stateValue);
-        $success = $state === null || $state !== PaymentState::FAILED && $state !== PaymentState::CANCELLED;
+        // Only a definite refunded/paid state (or a 2xx with no state at
+        // all) is a success. Unknown/pending/processing is NOT success:
+        // the money has not been confirmed back yet.
+        $success = $state === null
+            || $state === PaymentState::REFUNDED
+            || $state === PaymentState::PAID;
 
-        if (! $success) {
+        if ($state === PaymentState::FAILED || $state === PaymentState::CANCELLED) {
+            // Definitive refusal: safe to retry. Unknown/pending keeps the
+            // claim, because the refund may still land.
             $this->releaseIdempotency($claim);
         }
 
@@ -252,7 +267,7 @@ final class SafepayDriver extends AbstractGatewayDriver
             success: $success,
             transactionId: $txnId,
             refundId: Arr::get($data, 'data.refund_id') !== null ? (string) Arr::get($data, 'data.refund_id') : null,
-            amount: Arr::get($data, 'data.amount') !== null ? (int) Arr::get($data, 'data.amount') : $amount,
+            amount: $this->parseIntegerAmount(Arr::get($data, 'data.amount')) ?? $amount,
             gatewayCode: $stateValue !== '' ? $stateValue : (string) $response->status(),
             message: Arr::get($data, 'data.message') !== null ? (string) Arr::get($data, 'data.message') : null,
             raw: $data,
@@ -269,7 +284,7 @@ final class SafepayDriver extends AbstractGatewayDriver
         $response = $this->gatewayCall(fn () => $this->http()
             ->withHeaders(['X-SFPY-MERCHANT-SECRET' => $this->requireConfig('secret_key')])
             ->acceptJson()
-            ->get($this->apiUrl($this->path('status') . $txnId)), 'status inquiry', retryable: true);
+            ->get($this->apiUrl($this->path('status') . rawurlencode($txnId))), 'status inquiry', retryable: true);
 
         if (! $response->successful()) {
             throw GatewayException::fromResponse($this->name(), 'Status inquiry failed.', (string) $response->status());
@@ -283,9 +298,11 @@ final class SafepayDriver extends AbstractGatewayDriver
             gateway: $this->name(),
             state: $this->mapState($statusValue),
             transactionId: $txnId,
-            amount: (Arr::get($data, 'data.purchase_totals.quote_amount.amount') ?? Arr::get($data, 'data.tracker.purchase_totals.quote_amount.amount')) !== null
-                ? (int) (Arr::get($data, 'data.purchase_totals.quote_amount.amount') ?? Arr::get($data, 'data.tracker.purchase_totals.quote_amount.amount'))
-                : (Arr::get($data, 'data.amount') !== null ? (int) Arr::get($data, 'data.amount') : null),
+            amount: $this->parseIntegerAmount(
+                Arr::get($data, 'data.purchase_totals.quote_amount.amount')
+                ?? Arr::get($data, 'data.tracker.purchase_totals.quote_amount.amount')
+                ?? Arr::get($data, 'data.amount')
+            ),
             gatewayCode: $statusValue !== '' ? $statusValue : null,
             message: Arr::get($data, 'data.message') !== null ? (string) Arr::get($data, 'data.message') : null,
             raw: $data,
@@ -461,7 +478,9 @@ final class SafepayDriver extends AbstractGatewayDriver
             return false;
         }
 
-        $key = 'pakpay:safepay:webhook:' . $this->merchantFingerprint() . ':' . hash('sha256', $signature);
+        // Normalised like the other drivers: hex case must not bypass dedup.
+        $key = 'pakpay:safepay:webhook:' . $this->merchantFingerprint()
+            . ':' . hash('sha256', strtolower(trim($signature)));
 
         if (Cache::add($key, true, now()->addSeconds($this->dedupTtl()))) {
             return false;

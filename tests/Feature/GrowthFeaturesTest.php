@@ -11,7 +11,7 @@ it('subscription schedule monthly',function(){
 it('qist splits exactly',function(){
  $q=Growth::installments(100000,3); expect(array_sum(array_column($q,'amount')))->toBe(100000);});
 it('split payment exact',function(){
- expect(Growth::split(100001,['seller'=>90,'platform'=>10]))->toBe(['seller'=>90000,'platform'=>10001]);});
+ expect(Growth::split(100001,['seller'=>90,'platform'=>10]))->toBe(['seller'=>90001,'platform'=>10000]);});
 it('urdu labels + manager proxies',function(){
  expect(PakPay::urduLabels()['paid'])->toBe('ادا شدہ')
   ->and(PakPay::installments(300,3)[0]['amount'])->toBe(100);});

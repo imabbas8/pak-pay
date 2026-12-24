@@ -156,6 +156,9 @@ final class PaymentRequest implements JsonSerializable
         $amount = $data['amount'] ?? null;
 
         if (is_string($amount) && preg_match('/^\d+$/', trim($amount)) === 1) {
+            if (strlen(ltrim(trim($amount), '0')) > 15) {
+                throw new ValidationException('PaymentRequest amount is too large.');
+            }
             $amount = (int) trim($amount);
         }
 
@@ -193,8 +196,35 @@ final class PaymentRequest implements JsonSerializable
             meta: $meta,
             idempotencyKey: self::stringField($data, 'idempotency_key'),
             cancelUrl: self::stringField($data, 'cancel_url'),
-            expiryMinutes: isset($data['expiry_minutes']) && is_int($data['expiry_minutes'])
-                ? $data['expiry_minutes'] : null,
+            expiryMinutes: self::expiryField($data),
+        );
+    }
+
+    /**
+     * Expiry may arrive as an int or a digit string (form/JSON input);
+     * anything else is rejected instead of being silently dropped.
+     *
+     * @param array<string, mixed> $data
+     */
+    private static function expiryField(array $data): ?int
+    {
+        $value = $data['expiry_minutes'] ?? null;
+
+        if ($value === null) {
+            return null;
+        }
+
+        if (is_int($value)) {
+            return $value;
+        }
+
+        if (is_string($value) && preg_match('/^\d+$/', trim($value)) === 1
+            && strlen(ltrim(trim($value), '0')) <= 9) {
+            return (int) trim($value);
+        }
+
+        throw new ValidationException(
+            'PaymentRequest expiry_minutes must be an integer, got ' . get_debug_type($value) . '.'
         );
     }
 
