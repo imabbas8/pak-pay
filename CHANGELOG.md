@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.6.1 - 2026-12-24
 
 - Refund reconciles first: gateway `status()` must confirm PAID (and the
   captured amount) before a refund is sent, so a missing IPN no longer
@@ -8,6 +8,14 @@
 - Multi-merchant profiles never inherit base credentials/secrets; missing
   profile credentials fail loudly. Idempotency and callback-replay cache
   guards are isolated per merchant.
+- Security fix: PayFast callbacks are confirmed through the authenticated
+  status API before a state is reported, so a forged callback cannot mark
+  an order paid (thanks to Ahsan Ali).
+- Production audit fixes: replay protection, stricter amount checks, safer
+  test mode, better `pakpay:doctor` checks, docs corrected.
+- New optional WhatsApp feature (off by default): payment receipts, payment
+  links and a command bot (`help` / `pay <amount>` / `status <id>`) through
+  the official WhatsApp Cloud API, with a fail-closed webhook signature check.
 
 ## v2.6.0 - 2026-12-22
 

@@ -1,14 +1,13 @@
 # PakPay
 
-![PakPay — Pakistani payment gateways for Laravel](preview-v2.6.0.png)
+![PakPay v2.6.1 — Pakistani payment gateways for Laravel](preview-v2.6.1.svg)
 
-**GitHub:** [github.com/imabbas8/pak-pay](https://github.com/imabbas8/pak-pay) · **Install:** `composer require pak-pay/pak-pay`
+**Latest release:** [v2.6.1](https://github.com/imabbas8/pak-pay/releases/tag/v2.6.1) · **GitHub:** [github.com/imabbas8/pak-pay](https://github.com/imabbas8/pak-pay) · **Install:** `composer require pak-pay/pak-pay`
 
 [![Packagist Version](https://img.shields.io/packagist/v/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
 [![Packagist Downloads](https://img.shields.io/packagist/dt/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
 [![CI](https://github.com/imabbas8/pak-pay/actions/workflows/tests.yml/badge.svg)](https://github.com/imabbas8/pak-pay/actions/workflows/tests.yml)
 [![Developer](https://img.shields.io/badge/developer-Abbas%20Aslam-blue)](https://github.com/imabbas8)
-[![Company](https://img.shields.io/badge/Debug%20Flow-debugflow.com-0b5fff)](https://debugflow.com)
 [![PHP](https://img.shields.io/badge/PHP-8.0%20--%208.4-777BB4?logo=php&logoColor=white)](#requirements)
 [![Laravel](https://img.shields.io/badge/Laravel-8%20--%2013-FF2D20?logo=laravel&logoColor=white)](#requirements)
 [![Tests](https://img.shields.io/badge/tests-CI-success)](#testing)
@@ -18,7 +17,7 @@ A single, unified Laravel API for accepting payments through Pakistani payment g
 **JazzCash, EasyPaisa, Safepay, NayaPay and PayFast are implemented; Raast is on the roadmap**
 (a scaffolded driver that throws `UnsupportedFlowException`, never a fake result).
 
-Built and maintained by **[Abbas Aslam](https://github.com/imabbas8)** at **[Debug Flow](https://debugflow.com)**.
+Built and maintained by **[Abbas Aslam](https://github.com/imabbas8)** at **Debug Flow**.
 
 ```php
 PakPay::gateway('jazzcash')->checkout($request);   // hosted redirect
@@ -29,6 +28,22 @@ PakPay::gateway('jazzcash')->verifyCallback($req); // signed callback
 One contract for every gateway. Every driver verifies its own callback signature with a constant-time comparison (`hash_equals`) and refuses to fake flows it does not support.
 
 > **Status:** **JazzCash**, **EasyPaisa**, **Safepay**, **NayaPay**, **PayFast** implemented. **Raast** is scaffolded (resolves and throws `UnsupportedFlowException` until an aggregator API is available).
+
+## What's new in v2.6.1
+
+- **Security fix:** PayFast callbacks are confirmed through the authenticated
+  status API before a state is reported, so a forged callback cannot mark an
+  order paid. Thanks to Ahsan Ali for finding this.
+- **Refund reconciliation:** refunds check gateway status first — a missing
+  IPN no longer blocks a legitimate refund, and duplicate or wrong refunds
+  are refused before the gateway call.
+- **Production audit fixes:** stricter replay protection and amount checks,
+  safer test mode, better `pakpay:doctor` checks, and docs that match the code.
+- **Optional WhatsApp (off by default):** payment receipts, payment links and
+  a small command bot (`help` / `pay <amount>` / `status <id>`) through the
+  official WhatsApp Cloud API. See
+  [WhatsApp receipts, payment links and bot](#whatsapp-receipts-payment-links-and-bot-optional).
+- Full history: [CHANGELOG.md](CHANGELOG.md).
 
 ## Table of contents
 
@@ -45,6 +60,7 @@ One contract for every gateway. Every driver verifies its own callback signature
 11. [Troubleshooting (common errors)](#troubleshooting-common-errors)
 12. [Testing](#testing)
 13. [Developer](#developer) · [Company](#company) · [Contributing](#contributing) · [License](#license)
+14. [Growth features (v2.6.0)](#growth-features-v260) · [WhatsApp receipts, payment links and bot](#whatsapp-receipts-payment-links-and-bot-optional) · [Changelog](CHANGELOG.md)
 
 > **New here?** Read **[What is PakPay?](#what-is-pakpay-simple-words)** below, then
 > copy the **[full controller example](#complete-copy-paste-example-controller--routes)** — that's all you need to take your first payment.
@@ -1319,7 +1335,6 @@ and `config/pakpay.php`. To validate against a live sandbox:
 
 **Debug Flow**
 
-- 🌐 Website: [debugflow.com](https://debugflow.com)
 - ✉️ Support: [support@debugflow.com](mailto:support@debugflow.com)
 
 ## Contributing
@@ -1344,7 +1359,7 @@ via [GitHub Actions](.github/workflows/tests.yml).
 
 PakPay is open-source software licensed under the **MIT license**.
 
-© 2026 Abbas Aslam — [Debug Flow](https://debugflow.com).
+© 2026 Abbas Aslam — Debug Flow.
 ## Sandbox verified (21 Dec 2026)
 
 Safepay sandbox was tested end to end on a real Laravel 13.1 app with a real
@@ -1376,7 +1391,7 @@ their keys come from merchant/developer onboarding. Until those arrive,
 JazzCash, EasyPaisa, NayaPay and PayFast are verified with demo keys and
 the test suite, and Safepay is verified on a real sandbox
 account.
-## PakPay v2.5.2 — user guide
+## PakPay user guide
 
 PakPay is a local payment gateway integration for Laravel. One unified API
 for five Pakistani gateways: JazzCash, EasyPaisa, Safepay, NayaPay and
@@ -1409,7 +1424,7 @@ php artisan pakpay:doctor
 ### Sandbox tested
 
 Safepay sandbox was tested clearly on a real Laravel 13.1 app with a real
-Safepay sandbox account. PakPay v2.5.2 fixes from that test are clean:
+Safepay sandbox account. The fixes from that test are clean:
 checkout path fixed, status amount fixed, Guzzle 8 support for Laravel 13.
 
 GitHub: https://github.com/imabbas8/pak-pay
@@ -1460,10 +1475,20 @@ WHATSAPP_PHONE_NUMBER_ID=1234567890
 WHATSAPP_LANGUAGE=ur
 # Optional, recommended (see the 24-hour rule below):
 WHATSAPP_RECEIPT_TEMPLATE=payment_receipt
+# Optional tuning (defaults shown in config/pakpay.php):
+# WHATSAPP_API_VERSION=v21.0
+# WHATSAPP_SHOP_NAME="My Shop"
+# PAKPAY_WHATSAPP_QUEUE=default
+# WHATSAPP_TIMEOUT=15
 # Bot only:
 PAKPAY_WHATSAPP_BOT_ENABLED=true
 WHATSAPP_VERIFY_TOKEN=the-random-string-you-invented
 WHATSAPP_APP_SECRET=your-meta-app-secret
+# Optional bot tuning:
+# WHATSAPP_WEBHOOK_PATH=pakpay/whatsapp/webhook
+# WHATSAPP_WEBHOOK_RATE_LIMIT=60
+# WHATSAPP_BOT_MIN_AMOUNT=100
+# WHATSAPP_BOT_MAX_AMOUNT=100000000
 ```
 
 Keep the token and app secret in `.env` only — never in code or git.
@@ -1534,9 +1559,9 @@ Customers can then message your WhatsApp number:
 
 ### Security notes
 
-- Set `WHATSAPP_APP_SECRET`: every webhook POST is then verified with the
-  `X-Hub-Signature-256` HMAC before any command runs. Without it, anyone
-  who finds the URL could fake bot commands.
+- `WHATSAPP_APP_SECRET` is required for the bot: every webhook POST is
+  verified with the `X-Hub-Signature-256` HMAC before any command runs,
+  and the webhook fails closed (403) when the secret is not set.
 - The webhook runs without session/CSRF middleware (Meta sends neither);
   the signature check is the authentication. Do not add `web` middleware.
 - `status <id>` answers anyone who knows an id — use unguessable order /
