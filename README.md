@@ -1399,3 +1399,120 @@ GitHub: https://github.com/imabbas8/pak-pay
 - **Urdu labels** — `PakPay::urduLabels()` paid/pending/failed in Urdu for
   shop dashboards.
 
+
+## WhatsApp receipts, payment links and bot (optional)
+
+PakPay can send payment receipts and payment links through the **official
+WhatsApp Cloud API** (Meta Graph API), and can run a small command bot your
+customers message on WhatsApp. It is **off by default** and stays a silent
+no-op until you switch it on with your own Meta credentials — a WhatsApp
+failure never blocks or fails a payment.
+
+### 1. Meta setup (one time)
+
+1. Go to [developers.facebook.com](https://developers.facebook.com) and
+   create an app (type: Business).
+2. In the app dashboard, add the **WhatsApp** product.
+3. Open **WhatsApp → API Setup**. There you will see a test phone number,
+   its **Phone number ID** (a numeric id — not the number itself), and a
+   temporary access token. For production, add your real business number
+   and create a **permanent token** via a System User in Meta Business
+   Settings (WhatsApp permissions: `whatsapp_business_messaging`).
+4. Note your **App Secret** under **App settings → Basic** (used to verify
+   webhook signatures).
+5. Invent a **verify token** yourself — any random string; you will paste
+   the same value into Meta's webhook form below.
+
+### 2. Environment
+
+```dotenv
+PAKPAY_WHATSAPP_ENABLED=true
+WHATSAPP_API_TOKEN=your-permanent-token
+WHATSAPP_PHONE_NUMBER_ID=1234567890
+WHATSAPP_LANGUAGE=ur
+# Optional, recommended (see the 24-hour rule below):
+WHATSAPP_RECEIPT_TEMPLATE=payment_receipt
+# Bot only:
+PAKPAY_WHATSAPP_BOT_ENABLED=true
+WHATSAPP_VERIFY_TOKEN=the-random-string-you-invented
+WHATSAPP_APP_SECRET=your-meta-app-secret
+```
+
+Keep the token and app secret in `.env` only — never in code or git.
+
+### 3. Receipts
+
+If your payment meta carries the customer's mobile, a receipt is queued
+automatically on every `PaymentPaid` event (on your queue, with retries,
+so checkout never waits on WhatsApp):
+
+```php
+new PaymentRequest(
+    amount: 150000,
+    orderId: 'ORDER-1',
+    customer: new Customer(mobile: '03001234567'),
+    meta: ['customer_mobile' => '03001234567'],
+);
+```
+
+A `PaymentResult` does not itself carry the mobile (gateways do not
+reliably return it), so when you know the number yourself you can also
+send explicitly — it returns `false`, never throws, when WhatsApp is off
+or the send fails:
+
+```php
+PakPay::sendWhatsAppReceipt($result, '03001234567');        // Roman Urdu
+PakPay::sendWhatsAppReceipt($result, '03001234567', 'en');  // English
+```
+
+> **The 24-hour rule:** WhatsApp only allows free-form text within
+> 24 hours of the customer's last message to you. Outside that window,
+> Meta requires a **pre-approved template**. Create a template in Meta
+> Business Manager (e.g. `payment_receipt`) with body
+> `Payment mil gayi hai. Order {{1}}, Amount {{2}}, Gateway {{3}}. Shukriya!`,
+> wait for approval, and set `WHATSAPP_RECEIPT_TEMPLATE=payment_receipt` —
+> receipts then use the template with parameters order id, amount, gateway.
+
+### 4. Payment links on WhatsApp
+
+```php
+$link = PakPay::sendWhatsAppPaymentLink($request, null, 'My Shop');
+// $link['url'] — the checkout link (always created)
+// $link['whatsapp_sent'] — true if the WhatsApp message went out
+```
+
+The mobile comes from the second argument, else the request's customer.
+Numbers may be `0301...`, `+92301...` or `92301...`.
+
+### 5. Command bot (webhook)
+
+With `PAKPAY_WHATSAPP_BOT_ENABLED=true`, PakPay registers
+`GET|POST /pakpay/whatsapp/webhook` (change with `WHATSAPP_WEBHOOK_PATH`;
+rate-limited per IP). In the Meta dashboard under
+**WhatsApp → Configuration → Webhook**, set:
+
+- **Callback URL:** `https://your-app.example/pakpay/whatsapp/webhook`
+- **Verify token:** the same string as `WHATSAPP_VERIFY_TOKEN`
+- Subscribe to the **messages** field.
+
+Customers can then message your WhatsApp number:
+
+| Command | What happens |
+|---|---|
+| `help` | Menu of commands |
+| `pay 500` | A payment link for Rs 500 (bounds: `WHATSAPP_BOT_MIN_AMOUNT` / `WHATSAPP_BOT_MAX_AMOUNT`, in paisa) |
+| `status TXN123` | Payment state for that transaction/order id |
+| anything else | The help menu |
+
+### Security notes
+
+- Set `WHATSAPP_APP_SECRET`: every webhook POST is then verified with the
+  `X-Hub-Signature-256` HMAC before any command runs. Without it, anyone
+  who finds the URL could fake bot commands.
+- The webhook runs without session/CSRF middleware (Meta sends neither);
+  the signature check is the authentication. Do not add `web` middleware.
+- `status <id>` answers anyone who knows an id — use unguessable order /
+  transaction ids, or leave the bot off if that does not suit your shop.
+- Duplicate webhook deliveries are ignored by message id, so a retried
+  `pay` never mints a second link.
+- Tokens are never logged; send failures log a redacted warning only.

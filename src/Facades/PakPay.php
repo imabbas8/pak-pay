@@ -36,6 +36,9 @@ use Illuminate\Support\Facades\Facade;
  * @method static array splitPayment(int $total, array $percents)
  * @method static array urduLabels()
  * @method static array paymentLink(PaymentRequest $request)
+ * @method static \PakPay\PakPay\WhatsApp\WhatsAppClient whatsapp()
+ * @method static bool sendWhatsAppReceipt(PaymentResult $result, string $mobile, string|null $language = null)
+ * @method static array sendWhatsAppPaymentLink(PaymentRequest $request, string|null $mobile = null, string $shop = '')
  * @method static array reconcile(iterable $results)
  * @method static PaymentStatus status(string $txnId)
  *

@@ -29,6 +29,7 @@ use PakPay\PakPay\Events\PaymentRefunded;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
 use PakPay\PakPay\Support\Redactor;
 use PakPay\PakPay\Testing\FakeGatewayDriver;
+use PakPay\PakPay\WhatsApp\WhatsAppClient;
 
 /**
  * Factory + facade root for PakPay.
@@ -566,6 +567,63 @@ class PakPayManager extends Manager
     public function installments(int $t,int $m): array { return \PakPay\PakPay\Support\Growth::installments($t,$m); }
     public function splitPayment(int $t,array $p): array { return \PakPay\PakPay\Support\Growth::split($t,$p); }
     public function urduLabels(): array { return \PakPay\PakPay\Support\Growth::urduLabels(); }
+
+    /**
+     * The optional WhatsApp Cloud API client (receipts + payment links).
+     * A silent no-op returning false until pakpay.whatsapp is enabled and
+     * configured with your Meta token + phone number id.
+     */
+    public function whatsapp(): WhatsAppClient
+    {
+        return $this->container->make(WhatsAppClient::class);
+    }
+
+    /**
+     * Send a WhatsApp receipt for a paid result to a mobile number you
+     * know (a PaymentResult does not carry one). Returns false — never
+     * throws — when WhatsApp is off/unconfigured or the send fails, so it
+     * is safe to call straight after fulfilling an order. For automatic
+     * queued receipts, enable WhatsApp and put 'customer_mobile' in the
+     * payment meta; see SendWhatsAppReceipt.
+     */
+    public function sendWhatsAppReceipt(PaymentResult $result, string $mobile, ?string $language = null): bool
+    {
+        if (! $result->isPaid()) {
+            return false;
+        }
+
+        return $this->whatsapp()->sendReceipt(
+            $mobile,
+            (string) ($result->orderId ?? ''),
+            (int) ($result->amount ?? 0),
+            (string) ($result->gateway ?? ''),
+            $language
+        );
+    }
+
+    /**
+     * Create a payment link and send it to the customer on WhatsApp.
+     * The mobile comes from $mobile, else the request's customer. The
+     * returned array is paymentLink()'s plus 'whatsapp_sent' — false when
+     * no mobile is known or WhatsApp is off/unconfigured (the link itself
+     * is still created and returned for you to share another way).
+     *
+     * @return array{url: string, transaction_id: string|null, gateway: string|null, order_id: string, whatsapp_sent: bool}
+     */
+    public function sendWhatsAppPaymentLink(PaymentRequest $request, ?string $mobile = null, string $shop = ''): array
+    {
+        $link = $this->paymentLink($request);
+
+        $mobile = $mobile !== null && trim($mobile) !== ''
+            ? $mobile
+            : ($request->customer !== null ? $request->customer->mobile : null);
+
+        $link['whatsapp_sent'] = $mobile !== null && $mobile !== ''
+            ? $this->whatsapp()->sendPaymentLink($mobile, $link['url'], $request->amount, $shop)
+            : false;
+
+        return $link;
+    }
 
     /**
      * Proxy: status inquiry on the default gateway.
