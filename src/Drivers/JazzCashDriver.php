@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\Drivers;
 
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use PakPay\PakPay\DTOs\CheckoutSession;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\DTOs\PaymentStatus;
@@ -12,9 +16,6 @@ use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Support\AutoSubmitForm;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 
 /**
  * JazzCash (PSO) gateway driver.
@@ -71,7 +72,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
         return $this->beginCheckout($request)->redirect;
     }
 
-    public function beginCheckout(PaymentRequest $request): \PakPay\PakPay\DTOs\CheckoutSession
+    public function beginCheckout(PaymentRequest $request): CheckoutSession
     {
         $this->assertValidRequest($request);
 
@@ -94,7 +95,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
             throw $e;
         }
 
-        return new \PakPay\PakPay\DTOs\CheckoutSession(
+        return new CheckoutSession(
             redirect: $redirect,
             transactionId: $fields['pp_TxnRefNo'] ?? null,
             gateway: $this->name(),
@@ -112,6 +113,9 @@ final class JazzCashDriver extends AbstractGatewayDriver
      */
     public function checkoutForm(PaymentRequest $request): string
     {
+        $this->assertValidRequest($request);
+        $this->claimCheckoutFields($request);
+
         return AutoSubmitForm::render(
             $this->endpoint('checkout'),
             $this->hostedFields($request),
@@ -179,15 +183,17 @@ final class JazzCashDriver extends AbstractGatewayDriver
         $code = (string) ($data['pp_ResponseCode'] ?? '');
         $success = $code === self::SUCCESS_CODE;
 
-        if (! $success) {
-            // A definitive decline is safe to retry.
+        $state = $this->mapState($code, (string) ($data['pp_Status'] ?? ''));
+        if (in_array($state, [PaymentState::FAILED, PaymentState::CANCELLED], true)) {
+            // Only a definitive decline is safe to retry. Unknown/pending
+            // keeps the claim: retrying could debit the wallet twice.
             $this->releaseIdempotency($claim);
         }
 
         return new PaymentResult(
             gateway: $this->name(),
             success: $success,
-            state: $success ? PaymentState::PAID : PaymentState::FAILED,
+            state: $state,
             transactionId: isset($data['pp_TxnRefNo']) ? (string) $data['pp_TxnRefNo'] : null,
             orderId: $request->orderId,
             // Only the amount the gateway itself reported; never echo the
@@ -196,6 +202,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['pp_ResponseMessage']) ? (string) $data['pp_ResponseMessage'] : null,
             raw: $data,
+            currency: $this->payloadCurrency($data, $request->currency),
         );
     }
 
@@ -229,6 +236,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
+        $this->assertCallbackFresh($payload);
         $duplicate = $this->assertCallbackNotReplayed($provided);
 
         $code = (string) ($payload['pp_ResponseCode'] ?? '');
@@ -237,7 +245,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
         return new PaymentResult(
             gateway: $this->name(),
             success: $success,
-            state: $success ? PaymentState::PAID : PaymentState::FAILED,
+            state: $this->mapState($code, (string) ($payload['pp_Status'] ?? '')),
             transactionId: isset($payload['pp_TxnRefNo']) ? (string) $payload['pp_TxnRefNo'] : null,
             orderId: isset($payload['pp_BillReference']) ? (string) $payload['pp_BillReference'] : null,
             amount: $this->parseIntegerAmount($payload['pp_Amount'] ?? null),
@@ -245,6 +253,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
             message: isset($payload['pp_ResponseMessage']) ? (string) $payload['pp_ResponseMessage'] : null,
             raw: $payload,
             duplicate: $duplicate,
+            currency: $this->payloadCurrency($payload),
         );
     }
 
@@ -266,7 +275,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
         ];
         $fields['pp_SecureHash'] = $this->secureHash($fields);
 
-        $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
+        $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId.':'.$amount);
 
         try {
             $this->assertRefundable($txnId, $amount);
@@ -285,6 +294,8 @@ final class JazzCashDriver extends AbstractGatewayDriver
 
         if (! $success) {
             $this->releaseIdempotency($claim);
+        } else {
+            $this->recordRefund($txnId, $amount);
         }
 
         return new RefundResult(
@@ -328,13 +339,14 @@ final class JazzCashDriver extends AbstractGatewayDriver
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['pp_ResponseMessage']) ? (string) $data['pp_ResponseMessage'] : null,
             raw: $data,
+            currency: $this->payloadCurrency($data),
         );
     }
 
     /**
      * Build the common pp_* fields shared by checkout/charge requests.
      *
-     * @param string $txnType The pp_TxnType (e.g. "MPAY", "MWALLET").
+     * @param  string  $txnType  The pp_TxnType (e.g. "MPAY", "MWALLET").
      * @return array<string, string>
      */
     private function baseFields(PaymentRequest $request, string $txnType): array
@@ -342,7 +354,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
         $now = $this->karachiNow();
         // How long the customer has to complete the payment.
         // VERIFY the allowed window with the JazzCash docs before widening it.
-        $expiry = $now->modify('+' . $this->txnExpiryMinutes() . ' minutes');
+        $expiry = $now->modify('+'.$this->txnExpiryMinutes().' minutes');
 
         $fields = array_filter([
             'pp_Version' => self::VERSION,
@@ -355,15 +367,15 @@ final class JazzCashDriver extends AbstractGatewayDriver
             // whether the current Hosted Checkout still needs it and, if not,
             // drop it from checkout() so the merchant password is never exposed.
             'pp_Password' => $this->requireConfig('password'),
-            'pp_TxnRefNo' => 'T' . $now->format('YmdHis') . Str::upper(Str::random(6)),
+            'pp_TxnRefNo' => 'T'.$now->format('YmdHis').Str::upper(Str::random(6)),
             'pp_Amount' => (string) $request->amount, // paisa, no decimals
             'pp_TxnCurrency' => $request->currency,
             'pp_TxnDateTime' => $now->format('YmdHis'),
             'pp_TxnExpiryDateTime' => $expiry->format('YmdHis'),
             'pp_BillReference' => $request->orderId,
-            'pp_Description' => $request->description ?? ('Order ' . $request->orderId),
+            'pp_Description' => $request->description ?? ('Order '.$request->orderId),
             'pp_ReturnURL' => $request->returnUrl ?? $this->requireConfig('return_url'),
-        ], static fn ($value): bool => $value !== null && $value !== '');
+        ], static fn ($value): bool => $value !== '');
 
         // Merchant meta travels in JazzCash custom fields ppmpf_1..5.
         $i = 1;
@@ -372,7 +384,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
                 break;
             }
             if (is_scalar($value)) {
-                $fields['ppmpf_' . $i] = (string) $value;
+                $fields['ppmpf_'.$i] = (string) $value;
                 $i++;
             }
         }
@@ -390,7 +402,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
      *  3. Join the VALUES with "&", prefixed by the Integrity Salt and "&".
      *  4. HMAC-SHA256 the result, keyed by the Integrity Salt; return upper-hex.
      *
-     * @param array<string, mixed> $fields
+     * @param  array<string, mixed>  $fields
      */
     public function secureHash(array $fields): string
     {
@@ -402,7 +414,7 @@ final class JazzCashDriver extends AbstractGatewayDriver
             static fn (string $key): bool => str_starts_with($key, 'pp_') || str_starts_with($key, 'ppmpf_'),
         );
 
-        return $this->hmac($salt . '&' . $values, $salt);
+        return $this->hmac($salt.'&'.$values, $salt);
     }
 
     /**
@@ -426,13 +438,8 @@ final class JazzCashDriver extends AbstractGatewayDriver
 
         $state = $this->mapCommonState($status);
 
-        // A response code we could not map is a failure, not an unknown: the
-        // gateway answered, and it did not answer "000".
-        if ($state === PaymentState::UNKNOWN && $code !== '') {
-            return PaymentState::FAILED;
-        }
-
+        // An unmapped code is UNKNOWN, never FAILED: calling it failed
+        // invites a retry that can debit twice. Reconcile with status().
         return $state;
     }
-
 }

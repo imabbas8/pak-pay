@@ -2,14 +2,13 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use PakPay\PakPay\DTOs\Customer;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\Exceptions\DuplicatePaymentException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Facades\PakPay;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 
 it('callback fuzz: tampered or malformed payloads never verify', function (array $payload): void {
     PakPay::gateway('jazzcash')->verifyCallback(Request::create('/cb', 'POST', $payload));
@@ -55,8 +54,8 @@ it('gateway timestamps use Pakistan time even on a UTC server', function (): voi
     $karachi = new DateTimeImmutable('now', new DateTimeZone('Asia/Karachi'));
     $stamp = substr((string) $session->transactionId, 1, 14);
     $diff = abs(strtotime($karachi->format('Y-m-d H:i:s')) - strtotime(
-        substr($stamp, 0, 4) . '-' . substr($stamp, 4, 2) . '-' . substr($stamp, 6, 2) . ' '
-        . substr($stamp, 8, 2) . ':' . substr($stamp, 10, 2) . ':' . substr($stamp, 12, 2)
+        substr($stamp, 0, 4).'-'.substr($stamp, 4, 2).'-'.substr($stamp, 6, 2).' '
+        .substr($stamp, 8, 2).':'.substr($stamp, 10, 2).':'.substr($stamp, 12, 2)
     ));
 
     expect($diff)->toBeLessThan(120);

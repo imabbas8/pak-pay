@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Request;
 use PakPay\PakPay\Drivers\NayaPayDriver;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
-use Illuminate\Http\Request;
 
 function nayapayDriver(): NayaPayDriver
 {

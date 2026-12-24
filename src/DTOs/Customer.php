@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\DTOs;
 
-use PakPay\PakPay\Exceptions\ValidationException;
 use JsonSerializable;
+use PakPay\PakPay\Exceptions\ValidationException;
 
 /**
  * Immutable value object describing the paying customer.
@@ -13,15 +13,21 @@ use JsonSerializable;
  * Note: no raw card data is ever held here. CNIC, when present, is only the
  * last 6 digits as required by certain wallet APIs (e.g. JazzCash pp_CNIC).
  */
+/**
+ * @property-read ?string $name
+ * @property-read ?string $email
+ * @property-read ?string $mobile
+ * @property-read ?string $cnicLast6
+ */
 final class Customer implements JsonSerializable
 {
     use ImmutableDto;
 
     /**
-     * @param string|null $name      Customer full name.
-     * @param string|null $email     Customer email address.
-     * @param string|null $mobile    Mobile number (MSISDN), e.g. "03019680302".
-     * @param string|null $cnicLast6 Last 6 digits of the customer CNIC, if required by the gateway.
+     * @param  string|null  $name  Customer full name.
+     * @param  string|null  $email  Customer email address.
+     * @param  string|null  $mobile  Mobile number (MSISDN), e.g. "03019680302".
+     * @param  string|null  $cnicLast6  Last 6 digits of the customer CNIC, if required by the gateway.
      */
     public function __construct(
         private ?string $name = null,
@@ -78,11 +84,11 @@ final class Customer implements JsonSerializable
         $digits = preg_replace('/[\s\-()]/', '', trim($mobile)) ?? '';
 
         if (str_starts_with($digits, '+92')) {
-            $digits = '0' . substr($digits, 3);
+            $digits = '0'.substr($digits, 3);
         } elseif (str_starts_with($digits, '0092')) {
-            $digits = '0' . substr($digits, 4);
+            $digits = '0'.substr($digits, 4);
         } elseif (str_starts_with($digits, '92') && strlen($digits) === 12) {
-            $digits = '0' . substr($digits, 2);
+            $digits = '0'.substr($digits, 2);
         }
 
         if (preg_match('/^03\d{9}$/', $digits) !== 1) {
@@ -127,7 +133,7 @@ final class Customer implements JsonSerializable
     /**
      * Build a Customer from an associative array.
      *
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>  $data
      */
     public static function fromArray(array $data): self
     {
@@ -140,7 +146,7 @@ final class Customer implements JsonSerializable
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>  $data
      */
     private static function stringField(array $data, string $field, bool $allowInt = false): ?string
     {
@@ -155,7 +161,7 @@ final class Customer implements JsonSerializable
         }
 
         throw new ValidationException(
-            "Customer {$field} must be a string, got " . get_debug_type($value) . '.'
+            "Customer {$field} must be a string, got ".get_debug_type($value).'.'
         );
     }
 }

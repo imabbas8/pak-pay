@@ -14,7 +14,7 @@ priority over everything else in the backlog.
 
 **Do not open a public GitHub issue for a vulnerability.**
 
-Email **[support@debugflow.com](mailto:support@debugflow.com)** with:
+Email **[imabbasaslam8@gmail.com](mailto:imabbasaslam8@gmail.com)** with:
 
 - what the issue is and which gateway/driver it affects,
 - the steps or payload that reproduce it,

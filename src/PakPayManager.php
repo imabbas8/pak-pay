@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay;
 
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Manager;
 use PakPay\PakPay\Contracts\GatewayDriver;
 use PakPay\PakPay\Drivers\EasyPaisaDriver;
 use PakPay\PakPay\Drivers\JazzCashDriver;
@@ -16,18 +22,16 @@ use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\DTOs\PaymentStatus;
 use PakPay\PakPay\DTOs\RefundResult;
-use PakPay\PakPay\Exceptions\GatewayException;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Manager;
 use PakPay\PakPay\Events\PaymentFailed;
 use PakPay\PakPay\Events\PaymentPaid;
 use PakPay\PakPay\Events\PaymentRefunded;
+use PakPay\PakPay\Exceptions\GatewayException;
+use PakPay\PakPay\Exceptions\PaymentMismatchException;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
 use PakPay\PakPay\Exceptions\ValidationException;
+use PakPay\PakPay\Support\AnnouncingGatewayDriver;
+use PakPay\PakPay\Support\ClaimStore;
+use PakPay\PakPay\Support\Growth;
 use PakPay\PakPay\Support\Redactor;
 use PakPay\PakPay\Testing\FakeGatewayDriver;
 use PakPay\PakPay\WhatsApp\WhatsAppClient;
@@ -58,7 +62,7 @@ class PakPayManager extends Manager
             throw GatewayException::fromResponse(
                 'pakpay',
                 'No default gateway configured. Set PAKPAY_GATEWAY to one of: '
-                . 'jazzcash, easypaisa, safepay, nayapay, payfast, raast.'
+                .'jazzcash, easypaisa, safepay, nayapay, payfast, raast.'
             );
         }
 
@@ -87,7 +91,7 @@ class PakPayManager extends Manager
     /**
      * Resolve a gateway driver by key (alias of driver()).
      *
-     * @param string|null $name e.g. "jazzcash", "easypaisa". Null = default.
+     * @param  string|null  $name  e.g. "jazzcash", "easypaisa". Null = default.
      */
     /**
      * Resolve a gateway, optionally for a named merchant profile:
@@ -115,8 +119,8 @@ class PakPayManager extends Manager
         } catch (\InvalidArgumentException $e) {
             throw GatewayException::fromResponse(
                 'pakpay',
-                'Unknown gateway [' . ($name ?? $this->getDefaultDriver()) . ']. Known gateways: '
-                . 'jazzcash, easypaisa, safepay, nayapay, payfast, raast.'
+                'Unknown gateway ['.($name ?? $this->getDefaultDriver()).']. Known gateways: '
+                .'jazzcash, easypaisa, safepay, nayapay, payfast, raast.'
             );
         }
 
@@ -157,8 +161,8 @@ class PakPayManager extends Manager
             throw GatewayException::fromResponse(
                 'pakpay',
                 "Profile [{$profile}] for gateway [{$resolved}] is missing its own credential(s): "
-                . implode(', ', $missing)
-                . '. Profile credentials are never inherited from the base merchant.'
+                .implode(', ', $missing)
+                .'. Profile credentials are never inherited from the base merchant.'
             );
         }
 
@@ -179,7 +183,10 @@ class PakPayManager extends Manager
             throw GatewayException::fromResponse('pakpay', "Unknown gateway [{$name}].");
         }
 
-        return new $class($config, $mode);
+        return new AnnouncingGatewayDriver(new $class($config, $mode),
+            fn (PaymentResult $r, ?PaymentRequest $req) => $this->announce($r, $req),
+            fn (RefundResult $r) => $this->announceRefund($r),
+            $profile);
     }
 
     /** Per-gateway mode override, falling back to the global mode. */
@@ -283,7 +290,7 @@ class PakPayManager extends Manager
             throw GatewayException::fromResponse(
                 'pakpay',
                 "Invalid PAKPAY_MODE [{$mode}]: use 'sandbox' or 'production'. "
-                . 'Refusing to guess, because a typo must never silently send real payments to a sandbox.'
+                .'Refusing to guess, because a typo must never silently send real payments to a sandbox.'
             );
         }
 
@@ -372,19 +379,25 @@ class PakPayManager extends Manager
      *
      * PakPay::callbackRoute('jazzcash', function ($result) { ... });
      */
-    public function callbackRoute(string $gateway, callable $handler, ?string $uri = null): \Illuminate\Routing\Route
+    public function callbackRoute(string $gateway, callable $handler, ?string $uri = null, ?callable $expected = null): \Illuminate\Routing\Route
     {
-        $uri ??= 'pakpay/callback/' . self::normaliseGatewayName($gateway);
+        $uri ??= 'pakpay/callback/'.self::normaliseGatewayName($gateway);
 
-        $route = Route::post($uri, function (Request $request) use ($gateway, $handler) {
+        $route = Route::post($uri, function (Request $request) use ($gateway, $handler, $expected) {
             $result = $this->gateway($gateway)->verifyCallback($request);
+            // $expected($result,$request) may return [orderId, amountPaisa, currency?]:
+            // match is enforced BEFORE PaymentPaid/WhatsApp receipt fires.
+            $exp = $expected ? $expected($result, $request) : null;
+            if (is_array($exp) && isset($exp[0], $exp[1])) {
+                $this->assertExpected($result, (string) $exp[0], (int) $exp[1], isset($exp[2]) ? (string) $exp[2] : null);
+            }
             $this->announce($result);
 
             return $handler($result, $request);
         });
 
         $csrf = 'Illuminate\Foundation\Http\Middleware\VerifyCsrfToken';
-        if (class_exists($csrf) && method_exists($route, 'withoutMiddleware')) {
+        if (class_exists($csrf)) {
             $route->withoutMiddleware([$csrf]);
         }
 
@@ -392,8 +405,18 @@ class PakPayManager extends Manager
     }
 
     /** Fire paid/failed events and (opt-in) log a redacted result. */
-    private function announce(PaymentResult $result): void
+    private function assertExpected(PaymentResult $result, string $orderId, int $amount, ?string $currency = null): void
     {
+        if ($result->isPaid() && ! $result->matches($orderId, $amount, $currency)) {
+            throw PaymentMismatchException::make($orderId, $result->orderId, $amount, $result->amount);
+        }
+    }
+
+    private function announce(PaymentResult $result, ?PaymentRequest $request = null): void
+    {
+        if ($request !== null) {
+            $this->assertExpected($result, $request->orderId, $request->amount, $request->currency);
+        }
         // A duplicate IPN/webhook delivery must never fire paid/failed again.
         if ($result->isDuplicate()) {
             $this->logResult('payment.duplicate', $result->toArray(), $result->orderId ?? $result->transactionId);
@@ -429,7 +452,7 @@ class PakPayManager extends Manager
     public function charge(PaymentRequest $request): PaymentResult
     {
         $result = $this->gateway()->charge($request);
-        $this->announce($result);
+        $this->announce($result, $request);
 
         return $result;
     }
@@ -437,9 +460,45 @@ class PakPayManager extends Manager
     /**
      * Proxy: verify a callback on the default gateway.
      */
-    public function verifyCallback(Request $request): PaymentResult
+    public function verifyCallback(Request $request, ?string $expectedOrderId = null, ?int $expectedAmount = null, ?string $expectedCurrency = null): PaymentResult
     {
         $result = $this->gateway()->verifyCallback($request);
+        if ($expectedOrderId !== null && $expectedAmount !== null) {
+            $this->assertExpected($result, $expectedOrderId, $expectedAmount, $expectedCurrency);
+        }
+        $this->announce($result);
+
+        return $result;
+    }
+
+    /** IPN-miss recovery: confirm one txn via status(); paid fires PaymentPaid once. */
+    public function reconcileTransaction(?string $gateway, string $txnId, ?string $expectedOrderId = null, ?int $expectedAmount = null, ?string $expectedCurrency = null): PaymentResult
+    {
+        $driver = $this->gateway($gateway);
+        $status = $driver->status($txnId);
+        $result = new PaymentResult(
+            gateway: $status->gateway ?? $gateway,
+            success: $status->isPaid(),
+            state: $status->state,
+            transactionId: $status->transactionId,
+            orderId: $expectedOrderId,
+            amount: $status->amount,
+            gatewayCode: $status->gatewayCode,
+            message: $status->message,
+            raw: $status->rawPayload(),
+            currency: $status->currency,
+        );
+        if ($expectedOrderId !== null && $expectedAmount !== null) {
+            $this->assertExpected($result, $expectedOrderId, $expectedAmount, $expectedCurrency);
+        }
+        if ($result->isPaid()) {
+            // Single-use claim so reconcile + late IPN cannot announce twice
+            // through this path; duplicate flag tells caller it was done.
+            $key = 'pakpay:reconciled:'.($result->gateway ?? 'default').':'.hash('sha256', $txnId);
+            if (! ClaimStore::add($key, (int) config('pakpay.callback_replay_ttl', 604800))) {
+                return new PaymentResult(gateway: $result->gateway, success: true, state: $result->state, transactionId: $txnId, orderId: $expectedOrderId, amount: $result->amount, gatewayCode: $result->gatewayCode, message: $result->message, raw: $result->rawPayload(), duplicate: true, currency: $result->currency);
+            }
+        }
         $this->announce($result);
 
         return $result;
@@ -452,8 +511,11 @@ class PakPayManager extends Manager
      * repeat at the same amount; without one, the transaction id + amount
      * pair is the key and an identical repeat is refused.
      */
-    public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
+    public function refund(string $txnId, int $amount, ?string $idempotencyKey = null, ?int $paidAmount = null, ?int $alreadyRefunded = null): RefundResult
     {
+        if ($paidAmount !== null) {
+            $this->assertPartialRefundAllowed($paidAmount, $alreadyRefunded ?? 0, $amount);
+        }
         $driver = $this->gateway();
         // Custom drivers may implement only the contract's refund($txnId, $amount).
         // An idempotency key such a driver cannot honour must fail loudly,
@@ -463,19 +525,24 @@ class PakPayManager extends Manager
             throw GatewayException::fromResponse(
                 'pakpay',
                 'This gateway driver does not accept an idempotency key for refund(); '
-                . 'refusing to drop it silently.'
+                .'refusing to drop it silently.'
             );
         }
         $result = (new \ReflectionMethod($driver, 'refund'))->getNumberOfParameters() >= 3
-            ? $driver->refund($txnId, $amount, $idempotencyKey)
+            ? call_user_func([$driver, 'refund'] /* @phpstan-ignore arguments.count */, $txnId, $amount, $idempotencyKey)
             : $driver->refund($txnId, $amount);
 
+        $this->announceRefund($result);
+
+        return $result;
+    }
+
+    private function announceRefund(RefundResult $result): void
+    {
         if ($result->success) {
             Event::dispatch(new PaymentRefunded($result));
         }
         $this->logResult('refund', $result->toArray(), $result->transactionId);
-
-        return $result;
     }
 
     /**
@@ -512,7 +579,7 @@ class PakPayManager extends Manager
             throw GatewayException::fromResponse(
                 'pakpay',
                 "Refund of {$refundAmount} paisa would exceed the captured amount: "
-                . "{$alreadyRefunded} of {$paidAmount} paisa already refunded."
+                ."{$alreadyRefunded} of {$paidAmount} paisa already refunded."
             );
         }
     }
@@ -549,7 +616,7 @@ class PakPayManager extends Manager
             throw GatewayException::fromResponse(
                 'pakpay',
                 'This gateway driver does not accept an idempotency key for void(); '
-                . 'refusing to drop it silently.'
+                .'refusing to drop it silently.'
             );
         }
 
@@ -563,7 +630,7 @@ class PakPayManager extends Manager
      * paisa totals by state, plus fee/net when the gateway reported them
      * in the raw payload.
      *
-     * @param iterable<PaymentResult> $results
+     * @param  iterable<PaymentResult>  $results
      * @return array<string, mixed>
      */
     public function reconcile(iterable $results): array
@@ -574,7 +641,8 @@ class PakPayManager extends Manager
             // A duplicate IPN delivery is the same money, not new money:
             // counting it would double the settlement totals.
             if ($result->isDuplicate()) {
-                $summary['duplicate_count'] = ($summary['duplicate_count'] ?? 0) + 1;
+                $summary['duplicate_count']++;
+
                 continue;
             }
             $summary['count']++;
@@ -598,21 +666,21 @@ class PakPayManager extends Manager
     }
 
     /** COD order ko online payment mein badlo: WhatsApp link with checkout. */
-    public function codToOnline(\PakPay\PakPay\DTOs\PaymentRequest $r, string $shop = ''): array
+    public function codToOnline(PaymentRequest $r, string $shop = ''): array
     {
         $this->assertWhatsAppCustomer($r);
         $l = $this->paymentLink($r);
-        $l['whatsapp'] = \PakPay\PakPay\Support\Growth::whatsAppLink($r->customer, $l['url'], $shop);
+        $l['whatsapp'] = Growth::whatsAppLink($r->customer, $l['url'], $shop);
 
         return $l;
     }
 
     /** Failed payment recovery: naya link + WhatsApp message. */
-    public function recoverPayment(\PakPay\PakPay\DTOs\PaymentRequest $r): array
+    public function recoverPayment(PaymentRequest $r): array
     {
         $this->assertWhatsAppCustomer($r);
         $l = $this->paymentLink($r);
-        $l['whatsapp'] = \PakPay\PakPay\Support\Growth::recoveryMessage($r->customer, $l['url']);
+        $l['whatsapp'] = Growth::recoveryMessage($r->customer, $l['url']);
 
         return $l;
     }
@@ -623,16 +691,32 @@ class PakPayManager extends Manager
      * movement, and a null customer must be a clear validation error,
      * not a TypeError deep inside Growth.
      */
-    private function assertWhatsAppCustomer(\PakPay\PakPay\DTOs\PaymentRequest $r): void
+    private function assertWhatsAppCustomer(PaymentRequest $r): void
     {
         if ($r->customer === null || ! $r->customer->mobile) {
             throw new ValidationException('Customer mobile is required for WhatsApp link.', 'pakpay');
         }
     }
-    public function subscriptionSchedule(int $a,string $e,int $c,string $s): array { return \PakPay\PakPay\Support\Growth::subscriptionSchedule($a,$e,$c,$s); }
-    public function installments(int $t,int $m): array { return \PakPay\PakPay\Support\Growth::installments($t,$m); }
-    public function splitPayment(int $t,array $p): array { return \PakPay\PakPay\Support\Growth::split($t,$p); }
-    public function urduLabels(): array { return \PakPay\PakPay\Support\Growth::urduLabels(); }
+
+    public function subscriptionSchedule(int $a, string $e, int $c, string $s): array
+    {
+        return Growth::subscriptionSchedule($a, $e, $c, $s);
+    }
+
+    public function installments(int $t, int $m): array
+    {
+        return Growth::installments($t, $m);
+    }
+
+    public function splitPayment(int $t, array $p): array
+    {
+        return Growth::split($t, $p);
+    }
+
+    public function urduLabels(): array
+    {
+        return Growth::urduLabels();
+    }
 
     /**
      * The optional WhatsApp Cloud API client (receipts + payment links).

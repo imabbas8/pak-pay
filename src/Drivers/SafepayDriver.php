@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\Drivers;
 
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
+use PakPay\PakPay\DTOs\CheckoutSession;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\DTOs\PaymentStatus;
@@ -12,11 +18,7 @@ use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
-use Illuminate\Http\Client\Response as HttpResponse;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Cache;
+use PakPay\PakPay\Support\ClaimStore;
 
 /**
  * Safepay (PSP) gateway driver — Advanced Checkout (REST) + Smart Button.
@@ -72,7 +74,7 @@ final class SafepayDriver extends AbstractGatewayDriver
         return $this->beginCheckout($request)->redirect;
     }
 
-    public function beginCheckout(PaymentRequest $request): \PakPay\PakPay\DTOs\CheckoutSession
+    public function beginCheckout(PaymentRequest $request): CheckoutSession
     {
         $this->assertValidRequest($request);
 
@@ -99,8 +101,19 @@ final class SafepayDriver extends AbstractGatewayDriver
             'order_id' => $request->orderId,
         ], static fn ($v): bool => $v !== null && $v !== ''));
 
-        return new \PakPay\PakPay\DTOs\CheckoutSession(
-            redirect: new RedirectResponse($this->endpoint('checkout') . '?' . $params),
+        // Stash the full Safepay URL (it carries the passport token) behind
+        // our one-time redirect token, so tbt never appears in the URL we
+        // hand out, log, or store against the order.
+        $stashToken = (string) Str::uuid();
+        Cache::put('pakpay:redirect:'.$stashToken, [
+            'redirect_url' => $this->endpoint('checkout').'?'.$params,
+            'gateway' => $this->name(),
+        ], now()->addMinutes($this->redirectTtl()));
+        $routeName = config('pakpay.route.name', 'pakpay.redirect');
+        $routeName = is_string($routeName) && trim($routeName) !== '' ? trim($routeName) : 'pakpay.redirect';
+
+        return new CheckoutSession(
+            redirect: new RedirectResponse(route($routeName, ['token' => $stashToken])),
             transactionId: $tracker,
             gateway: $this->name(),
             orderId: $request->orderId,
@@ -207,6 +220,7 @@ final class SafepayDriver extends AbstractGatewayDriver
             message: Arr::get($payload, 'data.message') !== null ? (string) Arr::get($payload, 'data.message') : null,
             raw: $payload,
             duplicate: $duplicate,
+            currency: $this->payloadCurrency($payload),
         );
     }
 
@@ -217,7 +231,7 @@ final class SafepayDriver extends AbstractGatewayDriver
     {
         $this->assertRefundInput($txnId, $amount);
 
-        $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
+        $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId.':'.$amount);
 
         try {
             $this->assertRefundable($txnId, $amount);
@@ -256,6 +270,9 @@ final class SafepayDriver extends AbstractGatewayDriver
             || $state === PaymentState::REFUNDED
             || $state === PaymentState::PAID;
 
+        if ($success) {
+            $this->recordRefund($txnId, $amount);
+        }
         if ($state === PaymentState::FAILED || $state === PaymentState::CANCELLED) {
             // Definitive refusal: safe to retry. Unknown/pending keeps the
             // claim, because the refund may still land.
@@ -284,7 +301,7 @@ final class SafepayDriver extends AbstractGatewayDriver
         $response = $this->gatewayCall(fn () => $this->http()
             ->withHeaders(['X-SFPY-MERCHANT-SECRET' => $this->requireConfig('secret_key')])
             ->acceptJson()
-            ->get($this->apiUrl($this->path('status') . rawurlencode($txnId))), 'status inquiry', retryable: true);
+            ->get($this->apiUrl($this->path('status').rawurlencode($txnId))), 'status inquiry', retryable: true);
 
         if (! $response->successful()) {
             throw GatewayException::fromResponse($this->name(), 'Status inquiry failed.', (string) $response->status());
@@ -357,23 +374,6 @@ final class SafepayDriver extends AbstractGatewayDriver
     }
 
     /**
-     * Run an authenticated call, transparently regenerating the passport token
-     * once if the gateway responds 401 (token expired).
-     *
-     * @param callable(string): HttpResponse $callback
-     */
-    private function withPassport(callable $callback, bool $retryable = false): HttpResponse
-    {
-        $response = $this->gatewayCall(fn (): HttpResponse => $callback($this->passportToken()), 'Safepay API call', $retryable);
-
-        if ($response->status() === 401) {
-            $response = $this->gatewayCall(fn (): HttpResponse => $callback($this->passportToken(force: true)), 'Safepay API call', $retryable);
-        }
-
-        return $response;
-    }
-
-    /**
      * Cache keys are scoped to this merchant account, so two Safepay
      * merchants (or a key rotation) never share a passport token or a
      * webhook dedup record. The secret itself is never stored in the key.
@@ -381,13 +381,13 @@ final class SafepayDriver extends AbstractGatewayDriver
     /**
      * Obtain (and cache) the passport token. Valid ~1 hour.
      *
-     * @param bool $force Skip the cache and request a fresh token.
+     * @param  bool  $force  Skip the cache and request a fresh token.
      *
      * @throws GatewayException If a token cannot be obtained.
      */
     private function passportToken(bool $force = false): string
     {
-        $key = 'pakpay:safepay:passport:' . $this->endpoint('environment') . ':' . $this->merchantFingerprint();
+        $key = 'pakpay:safepay:passport:'.$this->endpoint('environment').':'.$this->merchantFingerprint();
 
         if (! $force) {
             $cached = Cache::get($key);
@@ -398,7 +398,7 @@ final class SafepayDriver extends AbstractGatewayDriver
 
         // One token fetch at a time per merchant: concurrent checkouts wait
         // for the first fetch instead of stampeding the passport endpoint.
-        return Cache::lock($key . ':lock', 10)->block(5, function () use ($key, $force): string {
+        return Cache::lock($key.':lock', 10)->block(5, function () use ($key, $force): string {
             if (! $force) {
                 $cached = Cache::get($key);
                 if (is_string($cached) && $cached !== '') {
@@ -479,10 +479,10 @@ final class SafepayDriver extends AbstractGatewayDriver
         }
 
         // Normalised like the other drivers: hex case must not bypass dedup.
-        $key = 'pakpay:safepay:webhook:' . $this->merchantFingerprint()
-            . ':' . hash('sha256', strtolower(trim($signature)));
+        $key = 'pakpay:safepay:webhook:'.$this->merchantFingerprint()
+            .':'.hash('sha256', strtolower(trim($signature)));
 
-        if (Cache::add($key, true, now()->addSeconds($this->dedupTtl()))) {
+        if (ClaimStore::add($key, $this->dedupTtl())) {
             return false;
         }
 
@@ -501,7 +501,7 @@ final class SafepayDriver extends AbstractGatewayDriver
      */
     private function dedupTtl(): int
     {
-        return (int) ($this->config['webhook_dedup_ttl'] ?? self::DEDUP_TTL);
+        return (int) ($this->config['webhook_dedup_ttl'] ?? config('pakpay.callback_replay_ttl', self::DEDUP_TTL));
     }
 
     /**
@@ -509,7 +509,7 @@ final class SafepayDriver extends AbstractGatewayDriver
      */
     private function apiUrl(string $path): string
     {
-        return rtrim($this->endpoint('api'), '/') . $path;
+        return rtrim($this->endpoint('api'), '/').$path;
     }
 
     /**

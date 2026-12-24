@@ -15,7 +15,7 @@ class SignatureVerificationException extends PakPayException
     /**
      * The computed/expected signature did not match the one supplied.
      *
-     * @param string $gateway The gateway key (e.g. "jazzcash").
+     * @param  string  $gateway  The gateway key (e.g. "jazzcash").
      */
     public static function mismatch(string $gateway): self
     {
@@ -25,7 +25,7 @@ class SignatureVerificationException extends PakPayException
     /**
      * The payload did not contain a signature to verify.
      *
-     * @param string $gateway The gateway key.
+     * @param  string  $gateway  The gateway key.
      */
     public static function missing(string $gateway): self
     {
@@ -35,7 +35,7 @@ class SignatureVerificationException extends PakPayException
     /**
      * The payload is older than the allowed window (possible replay attack).
      *
-     * @param string $gateway The gateway key.
+     * @param  string  $gateway  The gateway key.
      */
     public static function replayDetected(string $gateway): self
     {

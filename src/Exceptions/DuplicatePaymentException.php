@@ -19,7 +19,7 @@ class DuplicatePaymentException extends PakPayException
     {
         return new self(
             "[{$gateway}] Duplicate {$action} refused: this idempotency key / order id was already used. "
-            . 'Check the first attempt with status() before trying again with a new key.'
+            .'Check the first attempt with status() before trying again with a new key.'
         );
     }
 }

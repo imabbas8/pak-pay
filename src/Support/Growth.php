@@ -21,11 +21,11 @@ final class Growth
         if (mb_strlen($shop) > 80) {
             $shop = rtrim(mb_substr($shop, 0, 80));
         }
-        $t = 'Assalam o Alaikum' . ($c->name ? ", {$c->name}" : '') . '! '
-            . ($shop !== '' ? "{$shop} se " : '')
-            . "aap ka order tayyar hai. Cash on delivery ki jagah online pay kar dein, asan hai: {$url}";
+        $t = 'Assalam o Alaikum'.($c->name ? ", {$c->name}" : '').'! '
+            .($shop !== '' ? "{$shop} se " : '')
+            ."aap ka order tayyar hai. Cash on delivery ki jagah online pay kar dein, asan hai: {$url}";
 
-        return "https://wa.me/{$mobile}?text=" . rawurlencode($t);
+        return "https://wa.me/{$mobile}?text=".rawurlencode($t);
     }
 
     public static function recoveryMessage(Customer $c, string $url): string
@@ -33,7 +33,7 @@ final class Growth
         $mobile = self::mobile($c);
         self::assertHttpsUrl($url);
 
-        return "https://wa.me/{$mobile}?text=" . rawurlencode(
+        return "https://wa.me/{$mobile}?text=".rawurlencode(
             "Aap ki payment mukammal nahi hui. Dobara try karein, link ye hai: {$url}"
         );
     }
@@ -45,7 +45,7 @@ final class Growth
         }
         $m = (string) preg_replace('/\D/', '', $c->mobile);
         if (str_starts_with($m, '0')) {
-            $m = '92' . substr($m, 1);
+            $m = '92'.substr($m, 1);
         }
 
         return $m;
@@ -89,7 +89,7 @@ final class Growth
                 $cur = $cur->setDate((int) $cur->format('Y'), (int) $cur->format('m'), min($day, $last));
             }
             $out[] = ['due' => $cur->format('Y-m-d'), 'amount' => $amount];
-            $d = $every === 'weekly' ? $d->modify($step) : $d->modify('first day of ' . $step);
+            $d = $every === 'weekly' ? $d->modify($step) : $d->modify('first day of '.$step);
         }
 
         return $out;
@@ -119,7 +119,7 @@ final class Growth
      * given order), a 0% share always gets exactly 0, and the parts always
      * sum to the total.
      *
-     * @param array<string|int, int|float|string> $percents
+     * @param  array<string|int, int|float|string>  $percents
      * @return array<string|int, int>
      */
     public static function split(int $total, array $percents): array

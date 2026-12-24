@@ -1,7 +1,11 @@
 <?php
+
 declare(strict_types=1);
+
 namespace PakPay\PakPay\Support;
+
 use PakPay\PakPay\Exceptions\ValidationException;
+
 /** Integer-only money conversions. Floats never touch an amount. */
 final class Money
 {
@@ -10,8 +14,10 @@ final class Money
     {
         $sign = $paisa < 0 ? '-' : '';
         $abs = abs($paisa);
-        return $sign . intdiv($abs, 100) . '.' . str_pad((string) ($abs % 100), 2, '0', STR_PAD_LEFT);
+
+        return $sign.intdiv($abs, 100).'.'.str_pad((string) ($abs % 100), 2, '0', STR_PAD_LEFT);
     }
+
     /** "150.00" / "150" / "150.5" -> 15000 / 15000 / 15050 paisa. Rejects >2 decimals. */
     public static function decimalToPaisa(string $decimal): int
     {
@@ -28,8 +34,10 @@ final class Money
             throw new ValidationException("Amount [{$decimal}] is too large.");
         }
         $paisa = ((int) $whole * 100) + (int) str_pad($frac, 2, '0');
+
         return $negative ? -$paisa : $paisa;
     }
+
     /** Rupees given as a decimal string -> paisa, e.g. Money::rupees('499.99') === 49999. */
     public static function rupees(string $rupees): int
     {

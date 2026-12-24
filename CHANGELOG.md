@@ -1,5 +1,15 @@
 # Changelog
 
+## Audit fixes (unreleased, same v2.6.1 line — no new version yet)
+
+- Match-before-announce (order/amount/currency) before PaymentPaid/WhatsApp receipt
+- Cumulative refund cap ledger; pakpay:reconcile IPN-miss recovery command
+- Unknown gateway codes stay unknown (no double-debit retry); profile events
+- Optional database idempotency store + migration; 7-day replay window; callback max-age option
+- checkoutFields/checkoutForm idempotency claim; Safepay token out of handed-out URL
+- CI: Pint/PHPStan/audit are real gates, PHP 8.5 matrix, examples run in CI
+- SECURITY/support email corrected; Raast removed from composer keywords
+
 ## v2.6.1 - 2026-12-24
 
 - Refund reconciles first: gateway `status()` must confirm PAID (and the

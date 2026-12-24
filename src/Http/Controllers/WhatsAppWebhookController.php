@@ -45,8 +45,7 @@ final class WhatsAppWebhookController
     public function __construct(
         private WhatsAppClient $whatsApp,
         private PakPayManager $pakpay,
-    ) {
-    }
+    ) {}
 
     /** GET verification handshake + POST message handling. */
     public function __invoke(Request $request): Response
@@ -83,7 +82,7 @@ final class WhatsAppWebhookController
 
         $payload = $request->json()->all();
 
-        foreach ($this->incomingMessages(is_array($payload) ? $payload : []) as $message) {
+        foreach ($this->incomingMessages($payload) as $message) {
             $this->process($message['from'], $message['body'], $message['id']);
         }
 
@@ -106,7 +105,7 @@ final class WhatsAppWebhookController
         }
 
         $header = trim((string) $request->header('X-Hub-Signature-256', ''));
-        $expected = 'sha256=' . hash_hmac('sha256', $request->getContent(), $secret);
+        $expected = 'sha256='.hash_hmac('sha256', $request->getContent(), $secret);
 
         return $header !== '' && hash_equals($expected, $header);
     }
@@ -115,7 +114,7 @@ final class WhatsAppWebhookController
      * Text messages from a Cloud API webhook payload; delivery statuses
      * and non-text messages are ignored.
      *
-     * @param array<string, mixed> $payload
+     * @param  array<string, mixed>  $payload
      * @return array<int, array{from: string, body: string, id: string}>
      */
     private function incomingMessages(array $payload): array
@@ -157,7 +156,7 @@ final class WhatsAppWebhookController
     {
         // Meta re-delivers until it sees a 200; never run a command twice
         // for the same message id (a duplicate "pay" must not mint links).
-        if ($messageId !== '' && ! Cache::add('pakpay:whatsapp:msg:' . $messageId, 1, 3600)) {
+        if ($messageId !== '' && ! Cache::add('pakpay:whatsapp:msg:'.$messageId, 1, 3600)) {
             return;
         }
 
@@ -202,10 +201,10 @@ final class WhatsAppWebhookController
 
         if ($amount < $min || $amount > $max) {
             return $urdu
-                ? 'Amount Rs ' . WhatsAppClient::formatRupees($min) . ' se Rs '
-                    . WhatsAppClient::formatRupees($max) . ' ke darmiyan hona chahiye. Misal: pay 500'
-                : 'Amount must be between Rs ' . WhatsAppClient::formatRupees($min) . ' and Rs '
-                    . WhatsAppClient::formatRupees($max) . '. Example: pay 500';
+                ? 'Amount Rs '.WhatsAppClient::formatRupees($min).' se Rs '
+                    .WhatsAppClient::formatRupees($max).' ke darmiyan hona chahiye. Misal: pay 500'
+                : 'Amount must be between Rs '.WhatsAppClient::formatRupees($min).' and Rs '
+                    .WhatsAppClient::formatRupees($max).'. Example: pay 500';
         }
 
         try {
@@ -220,7 +219,7 @@ final class WhatsAppWebhookController
 
             $link = $this->pakpay->paymentLink(new PaymentRequest(
                 amount: $amount,
-                orderId: 'WA-' . strtoupper(Str::random(10)),
+                orderId: 'WA-'.strtoupper(Str::random(10)),
                 customer: $customer,
                 description: 'WhatsApp bot payment',
             ));
@@ -258,7 +257,7 @@ final class WhatsAppWebhookController
             : "Status for {$id}: {$status->state}";
 
         if ($status->amount !== null) {
-            $reply .= ' (Rs ' . WhatsAppClient::formatRupees((int) $status->amount) . ')';
+            $reply .= ' (Rs '.WhatsAppClient::formatRupees((int) $status->amount).')';
         }
 
         return $reply;
@@ -268,15 +267,15 @@ final class WhatsAppWebhookController
     {
         if ($this->language() === 'en') {
             return "Assalam o Alaikum! Commands:\n"
-                . "pay <amount> — get a payment link, e.g. pay 500\n"
-                . "status <id> — check a payment, e.g. status TXN123\n"
-                . 'help — this menu';
+                ."pay <amount> — get a payment link, e.g. pay 500\n"
+                ."status <id> — check a payment, e.g. status TXN123\n"
+                .'help — this menu';
         }
 
         return "Assalam o Alaikum! Commands ye hain:\n"
-            . "pay <amount> — payment link lein, misal: pay 500\n"
-            . "status <id> — payment check karein, misal: status TXN123\n"
-            . 'help — ye menu';
+            ."pay <amount> — payment link lein, misal: pay 500\n"
+            ."status <id> — payment check karein, misal: status TXN123\n"
+            .'help — ye menu';
     }
 
     private function language(): string

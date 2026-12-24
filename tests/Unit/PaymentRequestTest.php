@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use PakPay\PakPay\DTOs\Customer;
-use PakPay\PakPay\Exceptions\ValidationException;
 use PakPay\PakPay\DTOs\PaymentRequest;
+use PakPay\PakPay\Exceptions\ValidationException;
 
 it('rejects a non-positive amount', function (int $amount): void {
     new PaymentRequest(amount: $amount, orderId: 'ORDER-1');

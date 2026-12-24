@@ -6,6 +6,8 @@ namespace PakPay\PakPay;
 
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use PakPay\PakPay\Console\DoctorCommand;
+use PakPay\PakPay\Console\ReconcileCommand;
 use PakPay\PakPay\Events\PaymentPaid;
 use PakPay\PakPay\WhatsApp\SendWhatsAppReceipt;
 use PakPay\PakPay\WhatsApp\WhatsAppClient;
@@ -25,7 +27,7 @@ final class PakPayServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->mergeConfigFrom(__DIR__ . '/../config/pakpay.php', 'pakpay');
+        $this->mergeConfigFrom(__DIR__.'/../config/pakpay.php', 'pakpay');
 
         $this->app->singleton(PakPayManager::class, static function ($app): PakPayManager {
             return new PakPayManager($app);
@@ -37,7 +39,7 @@ final class PakPayServiceProvider extends ServiceProvider
         // Optional WhatsApp client (reads config lazily; a silent no-op
         // until pakpay.whatsapp is enabled and configured).
         $this->app->singleton(WhatsAppClient::class, static function (): WhatsAppClient {
-            return new WhatsAppClient();
+            return new WhatsAppClient;
         });
     }
 
@@ -46,7 +48,7 @@ final class PakPayServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        $this->loadRoutesFrom(__DIR__ . '/../routes/web.php');
+        $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
 
         // WhatsApp receipts: only listen when the feature is switched on.
         // The listener itself no-ops when no customer mobile is known, and
@@ -56,11 +58,14 @@ final class PakPayServiceProvider extends ServiceProvider
         }
 
         if ($this->app->runningInConsole()) {
-            $this->commands([\PakPay\PakPay\Console\DoctorCommand::class]);
+            $this->commands([DoctorCommand::class, ReconcileCommand::class]);
 
             $this->publishes([
-                __DIR__ . '/../config/pakpay.php' => $this->app->configPath('pakpay.php'),
+                __DIR__.'/../config/pakpay.php' => $this->app->configPath('pakpay.php'),
             ], 'pakpay-config');
+            $this->publishes([
+                __DIR__.'/../database/migrations/2026_12_24_000000_create_pakpay_idempotency_keys_table.php' => $this->app->databasePath('migrations/2026_12_24_000000_create_pakpay_idempotency_keys_table.php'),
+            ], 'pakpay-migrations');
         }
     }
 

@@ -2,13 +2,14 @@
 
 declare(strict_types=1);
 
-use PakPay\PakPay\DTOs\Customer;
-use PakPay\PakPay\DTOs\PaymentRequest;
-use PakPay\PakPay\Enums\PaymentState;
-use PakPay\PakPay\Facades\PakPay;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use PakPay\PakPay\DTOs\Customer;
+use PakPay\PakPay\DTOs\PaymentRequest;
+use PakPay\PakPay\Enums\PaymentState;
+use PakPay\PakPay\Exceptions\GatewayException;
+use PakPay\PakPay\Facades\PakPay;
 
 function jazzcashRequest(): PaymentRequest
 {
@@ -106,7 +107,7 @@ it('charges a wallet successfully', function (): void {
         && isset($request['pp_SecureHash']));
 });
 
-it('reports a failed wallet charge', function (): void {
+it('reports an unmapped wallet code as unknown, not failed', function (): void {
     Http::fake([
         'sandbox.jazzcash.test/wallet' => Http::response([
             'pp_ResponseCode' => '124',
@@ -117,7 +118,7 @@ it('reports a failed wallet charge', function (): void {
     $result = PakPay::gateway('jazzcash')->charge(jazzcashRequest());
 
     expect($result->success)->toBeFalse()
-        ->and($result->state)->toBe(PaymentState::FAILED)
+        ->and($result->state)->toBe(PaymentState::UNKNOWN)
         ->and($result->gatewayCode)->toBe('124');
 });
 
@@ -129,7 +130,7 @@ it('requires CNIC for a wallet charge', function (): void {
     );
 
     PakPay::gateway('jazzcash')->charge($request);
-})->throws(\PakPay\PakPay\Exceptions\GatewayException::class);
+})->throws(GatewayException::class);
 
 it('queries transaction status', function (): void {
     Http::fake([

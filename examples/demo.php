@@ -18,6 +18,20 @@ require __DIR__ . '/../vendor/autoload.php';
 use PakPay\PakPay\Drivers\JazzCashDriver;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use Illuminate\Http\Request;
+use Illuminate\Container\Container;
+use Illuminate\Config\Repository;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository as CacheRepository;
+use Illuminate\Support\Facades\Facade;
+
+// Minimal container (config + cache) so replay/idempotency guards work
+// without a full Laravel app.
+$app = new Container();
+$app->instance('config', new Repository(['pakpay' => ['callback_replay_ttl' => 604800, 'idempotency_ttl' => 86400]]));
+$app->instance('cache', new CacheRepository(new ArrayStore()));
+$app->instance('cache.store', $app->make('cache'));
+Container::setInstance($app);
+Facade::setFacadeApplication($app);
 
 $driver = new JazzCashDriver([
     'merchant_id' => 'MC1234',

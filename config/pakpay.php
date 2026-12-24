@@ -167,7 +167,21 @@ return [
 
     'idempotency_ttl' => max(0, (int) env('PAKPAY_IDEMPOTENCY_TTL', 86400)),
 
-    'callback_replay_ttl' => max(0, (int) env('PAKPAY_CALLBACK_REPLAY_TTL', 86400)),
+    'callback_replay_ttl' => max(0, (int) env('PAKPAY_CALLBACK_REPLAY_TTL', 604800)),
+
+    // Durable idempotency/replay/refund-ledger store: 'cache' (default) or
+    // 'database' (publish + run the PakPay migration; survives cache flush
+    // and is shared across servers).
+    'idempotency_store' => env('PAKPAY_IDEMPOTENCY_STORE', 'cache'),
+    'idempotency_table' => env('PAKPAY_IDEMPOTENCY_TABLE', 'pakpay_idempotency_keys'),
+
+    // Reject callbacks whose signed timestamp is older than this many
+    // seconds (0 = off, because some gateways retry IPNs for hours and
+    // their timestamp is payment time, not delivery time).
+    'callback_max_age' => max(0, (int) env('PAKPAY_CALLBACK_MAX_AGE', 0)),
+
+    // How long the cumulative refund ledger remembers a transaction.
+    'refund_ledger_ttl' => max(0, (int) env('PAKPAY_REFUND_LEDGER_TTL', 31536000)),
 
     // Gateways re-deliver IPN/webhooks until they get a 200. When true
     // (default) a duplicate delivery returns a PaymentResult flagged

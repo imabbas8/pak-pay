@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-use PakPay\PakPay\Enums\PaymentState;
-use PakPay\PakPay\Facades\PakPay;
 use Illuminate\Support\Facades\Http;
+use PakPay\PakPay\Enums\PaymentState;
+use PakPay\PakPay\Exceptions\GatewayException;
+use PakPay\PakPay\Facades\PakPay;
 
 it('maps the shared NayaPay status vocabulary onto PaymentState', function (string $gatewayValue, string $expected): void {
     Http::fake([
@@ -42,7 +43,7 @@ it('strips the Safepay tracker prefix before mapping', function (string $gateway
     ['payment:created', PaymentState::UNKNOWN],
 ]);
 
-it('treats an unmapped JazzCash status with a response code as failed', function (): void {
+it('treats an unmapped JazzCash status as unknown, never failed', function (): void {
     Http::fake([
         'sandbox.jazzcash.test/status' => Http::response([
             'pp_ResponseCode' => '124',
@@ -50,7 +51,7 @@ it('treats an unmapped JazzCash status with a response code as failed', function
         ], 200),
     ]);
 
-    expect(PakPay::gateway('jazzcash')->status('T123')->state)->toBe(PaymentState::FAILED);
+    expect(PakPay::gateway('jazzcash')->status('T123')->state)->toBe(PaymentState::UNKNOWN);
 });
 
 it('reports the HTTP status when a gateway answers with something other than JSON', function (): void {
@@ -59,4 +60,4 @@ it('reports the HTTP status when a gateway answers with something other than JSO
     ]);
 
     PakPay::gateway('jazzcash')->status('T123');
-})->throws(\PakPay\PakPay\Exceptions\GatewayException::class, 'code: 502');
+})->throws(GatewayException::class, 'code: 502');

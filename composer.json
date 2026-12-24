@@ -10,7 +10,6 @@
         "safepay",
         "nayapay",
         "payfast",
-        "raast",
         "payment-gateway"
     ],
     "homepage": "https://github.com/imabbas8/pak-pay",
@@ -21,17 +20,12 @@
             "email": "imabbasaslam8@gmail.com",
             "homepage": "https://github.com/imabbas8",
             "role": "Developer"
-        },
-        {
-            "name": "Debug Flow",
-            "email": "support@debugflow.com",
-            "homepage": "https://debugflow.com",
-            "role": "Company"
         }
     ],
     "support": {
         "issues": "https://github.com/imabbas8/pak-pay/issues",
-        "source": "https://github.com/imabbas8/pak-pay"
+        "source": "https://github.com/imabbas8/pak-pay",
+        "email": "imabbasaslam8@gmail.com"
     },
     "require": {
         "ext-json": "*",
@@ -47,9 +41,11 @@
         "php": "^8.0"
     },
     "require-dev": {
+        "laravel/pint": "^1.33",
         "orchestra/testbench": "^6.0 || ^7.0 || ^8.0 || ^9.0 || ^10.0 || ^11.0",
         "pestphp/pest": "^1.21 || ^2.0 || ^3.0",
-        "pestphp/pest-plugin-laravel": "^1.1 || ^2.0 || ^3.0"
+        "pestphp/pest-plugin-laravel": "^1.1 || ^2.0 || ^3.0",
+        "phpstan/phpstan": "^2.4"
     },
     "autoload": {
         "psr-4": {

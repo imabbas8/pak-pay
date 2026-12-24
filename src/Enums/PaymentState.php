@@ -39,9 +39,7 @@ final class PaymentState
     /**
      * This class is a constant holder and is never instantiated.
      */
-    private function __construct()
-    {
-    }
+    private function __construct() {}
 
     /**
      * Whether the given state represents a successfully completed payment.

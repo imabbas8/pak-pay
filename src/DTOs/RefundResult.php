@@ -6,25 +6,36 @@ namespace PakPay\PakPay\DTOs;
 
 use DateTimeImmutable;
 use Illuminate\Support\Arr;
+use JsonSerializable;
 use PakPay\PakPay\Exceptions\ValidationException;
 use PakPay\PakPay\Support\Redactor;
-use JsonSerializable;
 
 /**
  * Immutable result of a refund() operation.
+ */
+/**
+ * @property-read bool $success
+ * @property-read string $transactionId
+ * @property-read ?string $refundId
+ * @property-read ?int $amount
+ * @property-read ?string $gatewayCode
+ * @property-read ?string $message
+ * @property-read array $raw
+ * @property-read ?string $gateway
+ * @property-read ?DateTimeImmutable $createdAt
  */
 final class RefundResult implements JsonSerializable
 {
     use ImmutableDto;
 
     /**
-     * @param bool                 $success      Whether the refund was accepted.
-     * @param string               $transactionId The original transaction id that was refunded.
-     * @param string|null          $refundId     The gateway refund reference, if issued.
-     * @param int|null             $amount       Refunded amount in paisa.
-     * @param string|null          $gatewayCode  The raw gateway response code.
-     * @param string|null          $message      Human-readable gateway message.
-     * @param array<string, mixed> $raw          The full raw gateway payload for auditing.
+     * @param  bool  $success  Whether the refund was accepted.
+     * @param  string  $transactionId  The original transaction id that was refunded.
+     * @param  string|null  $refundId  The gateway refund reference, if issued.
+     * @param  int|null  $amount  Refunded amount in paisa.
+     * @param  string|null  $gatewayCode  The raw gateway response code.
+     * @param  string|null  $message  Human-readable gateway message.
+     * @param  array<string, mixed>  $raw  The full raw gateway payload for auditing.
      */
     public function __construct(
         private bool $success,
@@ -40,7 +51,7 @@ final class RefundResult implements JsonSerializable
         if ($amount !== null && $amount < 0) {
             throw new ValidationException('RefundResult amount must not be negative.');
         }
-        $this->createdAt = $createdAt ?? new DateTimeImmutable();
+        $this->createdAt = $createdAt ?? new DateTimeImmutable;
     }
 
     /** @return array<string, mixed> The full raw gateway payload, for reconciliation/auditing. */

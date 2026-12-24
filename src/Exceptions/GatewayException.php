@@ -13,8 +13,8 @@ class GatewayException extends PakPayException
     /**
      * Create an exception for a missing/empty configuration value.
      *
-     * @param string $gateway The gateway key (e.g. "jazzcash").
-     * @param string $key     The configuration key that is missing.
+     * @param  string  $gateway  The gateway key (e.g. "jazzcash").
+     * @param  string  $key  The configuration key that is missing.
      */
     public static function missingConfig(string $gateway, string $key): self
     {
@@ -28,9 +28,9 @@ class GatewayException extends PakPayException
     /**
      * Create an exception describing a gateway error response.
      *
-     * @param string $gateway The gateway key.
-     * @param string $message The human-readable error message.
-     * @param string|null $code The gateway-specific response code, if any.
+     * @param  string  $gateway  The gateway key.
+     * @param  string  $message  The human-readable error message.
+     * @param  string|null  $code  The gateway-specific response code, if any.
      */
     public static function fromResponse(string $gateway, string $message, ?string $code = null): self
     {

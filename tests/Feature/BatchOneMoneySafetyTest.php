@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use PakPay\PakPay\DTOs\Customer;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\PaymentResult;
@@ -9,11 +12,7 @@ use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\DuplicatePaymentException;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\PaymentMismatchException;
-use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Facades\PakPay;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 
 function batchOneJazzRequest(string $orderId = 'ORDER-1'): PaymentRequest
 {

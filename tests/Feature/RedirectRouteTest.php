@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use PakPay\PakPay\Facades\PakPay;
 use PakPay\PakPay\DTOs\PaymentRequest;
+use PakPay\PakPay\Facades\PakPay;
 
 it('renders a self-submitting POST form for a valid token', function (): void {
     $redirect = PakPay::gateway('jazzcash')->checkout(

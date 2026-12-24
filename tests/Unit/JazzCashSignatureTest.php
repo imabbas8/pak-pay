@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Request;
 use PakPay\PakPay\Drivers\JazzCashDriver;
 use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
-use Illuminate\Http\Request;
 
 /**
  * Build a driver with the same salt used to generate the known vector.

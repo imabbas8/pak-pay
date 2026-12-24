@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay\Drivers;
 
+use Illuminate\Http\Client\Response;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use PakPay\PakPay\DTOs\CheckoutSession;
 use PakPay\PakPay\DTOs\PaymentRequest;
 use PakPay\PakPay\DTOs\PaymentResult;
@@ -13,8 +16,6 @@ use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Support\Money;
-use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 
 /**
  * PayFast (Pakistan) driver — hosted checkout + API status/refund/void.
@@ -50,11 +51,10 @@ final class PayFastDriver extends AbstractGatewayDriver
     public function beginCheckout(PaymentRequest $request): CheckoutSession
     {
         $this->assertValidRequest($request);
-        $fields = $this->checkoutFields($request);
-        $action = $this->endpoint('checkout');
         $claim = $this->claimIdempotency('checkout', $request->idempotencyKey ?? $request->orderId, $this->redirectTtl() * 60);
-
         try {
+            $fields = $this->withCheckoutClaimHeld(fn () => $this->checkoutFields($request));
+            $action = $this->endpoint('checkout');
             $redirect = $this->hostedRedirect($action, $fields);
         } catch (\Throwable $e) {
             $this->releaseIdempotency($claim);
@@ -67,6 +67,8 @@ final class PayFastDriver extends AbstractGatewayDriver
     /** @return array<string, string> */
     public function checkoutFields(PaymentRequest $request): array
     {
+        $this->assertValidRequest($request);
+        $this->claimCheckoutFields($request);
         $merchantId = $this->requireConfig('merchant_id');
         $merchantName = $this->requireConfig('merchant_name');
         $amount = $request->amountAsDecimal();
@@ -79,9 +81,9 @@ final class PayFastDriver extends AbstractGatewayDriver
             'TXNAMT' => $amount,
             'CUSTOMER_MOBILE_NO' => $request->customer?->mobile,
             'CUSTOMER_EMAIL_ADDRESS' => $request->customer?->email,
-            'SIGNATURE' => md5($merchantId . ':' . $merchantName . ':' . $amount . ':' . $request->orderId),
+            'SIGNATURE' => md5($merchantId.':'.$merchantName.':'.$amount.':'.$request->orderId),
             'VERSION' => 'PAKPAY-1.0',
-            'TXNDESC' => $request->description ?? ('Order ' . $request->orderId),
+            'TXNDESC' => $request->description ?? ('Order '.$request->orderId),
             'SUCCESS_URL' => urlencode($request->returnUrl ?? $this->requireConfig('return_url')),
             'FAILURE_URL' => urlencode($request->cancelUrl ?? $this->config('cancel_url') ?? $request->returnUrl ?? $this->requireConfig('return_url')),
             'BASKET_ID' => $request->orderId,
@@ -103,7 +105,7 @@ final class PayFastDriver extends AbstractGatewayDriver
 
         $amount = (string) ($payload['TXNAMT'] ?? $payload['txnamt'] ?? '');
         $basketId = (string) ($payload['BASKET_ID'] ?? $payload['basket_id'] ?? '');
-        $expected = md5($this->requireConfig('merchant_id') . ':' . $this->requireConfig('merchant_name') . ':' . $amount . ':' . $basketId);
+        $expected = md5($this->requireConfig('merchant_id').':'.$this->requireConfig('merchant_name').':'.$amount.':'.$basketId);
 
         if (! hash_equals(strtolower($expected), strtolower($provided))) {
             throw SignatureVerificationException::mismatch($this->name());
@@ -145,6 +147,7 @@ final class PayFastDriver extends AbstractGatewayDriver
             }
         }
 
+        $this->assertCallbackFresh($payload);
         $duplicate = $this->assertCallbackNotReplayed($provided);
 
         return new PaymentResult(
@@ -158,20 +161,21 @@ final class PayFastDriver extends AbstractGatewayDriver
             message: $message,
             raw: $payload,
             duplicate: $duplicate,
+            currency: $this->payloadCurrency($payload),
         );
     }
 
     public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
         $this->assertRefundInput($txnId, $amount);
-        $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId . ':' . $amount);
+        $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId.':'.$amount);
         try {
             $this->assertRefundable($txnId, $amount);
         } catch (\Throwable $e) {
             $this->releaseIdempotency($claim);
             throw $e;
         }
-        $response = $this->apiCall('POST', '/transaction/refund/' . urlencode($txnId), [
+        $response = $this->apiCall('POST', '/transaction/refund/'.urlencode($txnId), [
             'txnamt' => Money::paisaToDecimal($amount),
             'refund_reason' => 'Customer request',
             'customer_ip' => $this->config('customer_ip', '127.0.0.1'),
@@ -182,6 +186,8 @@ final class PayFastDriver extends AbstractGatewayDriver
 
         if (! $success) {
             $this->releaseIdempotency($claim);
+        } else {
+            $this->recordRefund($txnId, $amount);
         }
 
         return new RefundResult(
@@ -195,7 +201,7 @@ final class PayFastDriver extends AbstractGatewayDriver
     public function status(string $txnId): PaymentStatus
     {
         $this->assertTransactionId($txnId);
-        $response = $this->apiCall('GET', '/transaction/' . urlencode($txnId), [], 'status inquiry', retryable: true);
+        $response = $this->apiCall('GET', '/transaction/'.urlencode($txnId), [], 'status inquiry', retryable: true);
         $data = $this->decodeResponse($response);
         $code = (string) ($data['code'] ?? $data['status_code'] ?? '');
 
@@ -204,7 +210,7 @@ final class PayFastDriver extends AbstractGatewayDriver
             amount: isset($data['txnamt']) ? Money::decimalToPaisa((string) $data['txnamt']) : null,
             gatewayCode: $code !== '' ? $code : null,
             message: isset($data['status_msg']) ? (string) $data['status_msg'] : (isset($data['message']) ? (string) $data['message'] : null),
-            raw: $data,
+            raw: $data, currency: $this->payloadCurrency($data),
         );
     }
 
@@ -212,7 +218,7 @@ final class PayFastDriver extends AbstractGatewayDriver
     {
         $this->assertTransactionId($txnId);
         $claim = $this->claimIdempotency('void', $idempotencyKey ?? $txnId);
-        $response = $this->apiCall('POST', '/transaction/void/' . urlencode($txnId), [], 'void');
+        $response = $this->apiCall('POST', '/transaction/void/'.urlencode($txnId), [], 'void');
         $data = $this->decodeResponse($response);
         $code = (string) ($data['code'] ?? $data['status_code'] ?? '');
         $success = in_array($code, ['00', '79'], true);
@@ -241,7 +247,7 @@ final class PayFastDriver extends AbstractGatewayDriver
     private function accessToken(?PaymentRequest $request = null): string
     {
         $response = $this->gatewayCall(fn () => $this->http()->asForm()->acceptJson()->post(
-            $this->endpoint('api') . '/token',
+            $this->endpoint('api').'/token',
             array_filter([
                 'merchant_id' => $this->requireConfig('merchant_id'),
                 'secured_key' => $this->requireConfig('secured_key'),
@@ -249,7 +255,7 @@ final class PayFastDriver extends AbstractGatewayDriver
                 'customer_ip' => $this->config('customer_ip', '127.0.0.1'),
                 'basket_id' => $request?->orderId,
                 'txnamt' => $request?->amountAsDecimal(),
-                'currency_code' => $request?->currency ?? 'PKR',
+                'currency_code' => $request !== null ? $request->currency : 'PKR',
             ], static fn ($v): bool => $v !== null)
             // Fetching a token moves no money, so it is safe to retry even
             // when the call it unlocks (refund/void) must not be retried.
@@ -266,13 +272,13 @@ final class PayFastDriver extends AbstractGatewayDriver
     }
 
     /** @param array<string, mixed> $params */
-    private function apiCall(string $method, string $path, array $params, string $action, bool $retryable = false): \Illuminate\Http\Client\Response
+    private function apiCall(string $method, string $path, array $params, string $action, bool $retryable = false): Response
     {
         $token = $this->accessToken();
 
         return $this->gatewayCall(fn () => $method === 'GET'
-            ? $this->http()->withToken($token)->acceptJson()->get($this->endpoint('api') . $path, $params)
-            : $this->http()->withToken($token)->asForm()->acceptJson()->post($this->endpoint('api') . $path, $params),
+            ? $this->http()->withToken($token)->acceptJson()->get($this->endpoint('api').$path, $params)
+            : $this->http()->withToken($token)->asForm()->acceptJson()->post($this->endpoint('api').$path, $params),
             $action, $retryable);
     }
 }
