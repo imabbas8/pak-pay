@@ -7,10 +7,8 @@ priority over everything else in the backlog.
 
 | Version | Supported |
 |---------|-----------|
-| 2.0.x   | ✅ |
-| 1.1.x   | ✅ (security fixes only) |
-| 1.0.x   | ❌ |
-| < 1.0   | ❌ |
+| 2.6.x   | ✅ |
+| < 2.6   | ❌ |
 
 ## Reporting a vulnerability
 
@@ -31,11 +29,14 @@ prefer to stay anonymous.
 
 - **Every** callback, return and webhook signature is verified with
   `hash_equals()` (constant time) before any field of the payload is trusted.
-- Safepay webhook signatures are **single-use**: each one is recorded with an
-  atomic `Cache::add` and a duplicate delivery is rejected, so a captured
-  webhook cannot be replayed even when the gateway sends no timestamp header.
-  When a timestamp is present, anything outside a 5-minute window is rejected
-  as well.
+- Callback/webhook signatures are recorded with an atomic `Cache::add`, so a
+  captured delivery cannot be replayed as a new payment even when the gateway
+  sends no timestamp header. By default a duplicate delivery is returned
+  flagged `duplicate` / `isDuplicate()` so your handler can acknowledge it
+  (200) **without fulfilling twice**, and no paid/failed event fires again;
+  set `PAKPAY_CALLBACK_DUPLICATE_ACK=false` for strict rejection instead.
+  When a Safepay timestamp is present, anything outside a 5-minute window is
+  rejected as well.
 - Signatures over form fields (EasyPaisa, NayaPay) are computed over
   `key=value` pairs, so a value cannot be shifted across a field boundary
   without changing the signature.
@@ -58,9 +59,9 @@ prefer to stay anonymous.
 - **Reconciling before you fulfil.** A valid signature proves the payload is
   authentic — not that the right amount was paid for the right order. Check
   `$result->amount` and `$result->orderId` against the order you stored.
-- Making your order fulfilment idempotent, and reconciling with `status()`
-  rather than relying on gateway retries: a Safepay re-delivery is rejected as
-  a replay while its signature is remembered.
+- Making your order fulfilment idempotent, checking `isDuplicate()` before
+  fulfilling, and reconciling with `status()` rather than relying on gateway
+  retries.
 - Setting `JAZZCASH_HOSTED_SEND_PASSWORD=false` if your JazzCash Hosted
   Checkout does not require `pp_Password` in the browser form.
 

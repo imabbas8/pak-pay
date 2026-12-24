@@ -16,7 +16,7 @@ final class DoctorCommand extends Command
     public function handle(): int
     {
         $problems = 0;
-        $mode = (string) config('pakpay.mode', 'sandbox');
+        $mode = strtolower(trim((string) config('pakpay.mode', 'sandbox')));
         $modeValid = in_array($mode, ['sandbox', 'production'], true);
         if (! $modeValid) {
             $this->error("PAKPAY_MODE is [{$mode}] — use sandbox or production.");
@@ -55,20 +55,43 @@ final class DoctorCommand extends Command
             'payfast' => ['merchant_id', 'merchant_name', 'secured_key', 'return_url'],
         ];
         foreach ($required as $gateway => $keys) {
+            // A gateway with ANY credential set is "configured": a missing
+            // key on it is a real problem, not just a warning, because the
+            // first payment through it will fail (or worse, half-work).
+            $configured = $gateway === $default;
             foreach ($keys as $key) {
                 $value = config("pakpay.gateways.{$gateway}.{$key}");
-                if (! is_string($value) || $value === '') {
-                    $this->warn("[{$gateway}] {$key} is not set.");
-                    if ($gateway === $default) {
-                        $problems++;
-                    }
+                if (is_string($value) && trim($value) !== '') {
+                    $configured = true;
                 }
             }
-            $returnUrl = config("pakpay.gateways.{$gateway}.return_url");
-            if (is_string($returnUrl) && $returnUrl !== '' && $mode === 'production'
-                && ! str_starts_with($returnUrl, 'https://')) {
-                $this->error("[{$gateway}] return_url must be https in production: {$returnUrl}");
-                $problems++;
+            foreach ($keys as $key) {
+                $value = config("pakpay.gateways.{$gateway}.{$key}");
+                if (! is_string($value) || trim($value) === '') {
+                    $this->warn("[{$gateway}] {$key} is not set.");
+                    if ($configured) {
+                        $problems++;
+                    }
+                } elseif ($value !== trim($value)) {
+                    // A copy-pasted credential with surrounding whitespace
+                    // signs differently and fails at the gateway; the value
+                    // itself is never printed.
+                    $this->error("[{$gateway}] {$key} has leading/trailing whitespace — remove it, signatures will not match.");
+                    $problems++;
+                }
+            }
+            foreach (['return_url', 'cancel_url', 'ipn_url'] as $urlKey) {
+                $url = config("pakpay.gateways.{$gateway}.{$urlKey}");
+                if (! is_string($url) || trim($url) === '') {
+                    continue;
+                }
+                if ((string) parse_url(trim($url), PHP_URL_HOST) === '') {
+                    $this->error("[{$gateway}] {$urlKey} is not a valid URL: {$url}");
+                    $problems++;
+                } elseif ($mode === 'production' && ! str_starts_with(trim($url), 'https://')) {
+                    $this->error("[{$gateway}] {$urlKey} must be https in production: {$url}");
+                    $problems++;
+                }
             }
             $endpoints = (array) config("pakpay.gateways.{$gateway}.endpoints.{$mode}", []);
             foreach ($endpoints as $name => $url) {
@@ -77,6 +100,23 @@ final class DoctorCommand extends Command
                     $problems++;
                 }
             }
+            // Same host for sandbox and production usually means test
+            // payments are hitting the live gateway (or live ones the
+            // sandbox). Warning only: a few gateways share one host.
+            $sandbox = (array) config("pakpay.gateways.{$gateway}.endpoints.sandbox", []);
+            $production = (array) config("pakpay.gateways.{$gateway}.endpoints.production", []);
+            foreach ($sandbox as $name => $url) {
+                $prodUrl = $production[$name] ?? null;
+                if (is_string($url) && is_string($prodUrl) && $url !== '' && $url === $prodUrl
+                    && str_contains($url, '://')) {
+                    $this->warn("[{$gateway}] sandbox and production {$name} endpoints are identical ({$url}) — check test payments are not hitting the live gateway.");
+                }
+            }
+        }
+        if ($mode === 'production'
+            && filter_var(config('pakpay.gateways.jazzcash.hosted_send_password', false), FILTER_VALIDATE_BOOLEAN)) {
+            $this->warn('[jazzcash] hosted_send_password is ON in production — pp_Password will be visible in the browser page source.');
+            $problems++;
         }
         $this->info('PHP: ' . PHP_VERSION . ' · Laravel: ' . app()->version()
             . ' (PakPay supports PHP 8.0-8.4, Laravel 8-13)');

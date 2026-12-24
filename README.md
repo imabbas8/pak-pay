@@ -11,7 +11,7 @@
 [![Company](https://img.shields.io/badge/Debug%20Flow-debugflow.com-0b5fff)](https://debugflow.com)
 [![PHP](https://img.shields.io/badge/PHP-8.0%20--%208.4-777BB4?logo=php&logoColor=white)](#requirements)
 [![Laravel](https://img.shields.io/badge/Laravel-8%20--%2013-FF2D20?logo=laravel&logoColor=white)](#requirements)
-[![Tests](https://img.shields.io/badge/tests-179%20passed-success)](#testing)
+[![Tests](https://img.shields.io/badge/tests-CI-success)](#testing)
 [![License](https://img.shields.io/badge/license-MIT-green)](#license)
 
 A single, unified Laravel API for accepting payments through Pakistani payment gateways.
@@ -196,7 +196,15 @@ Copy the block you need into your app's `.env`. Only fill in the gateways you us
 |---------|---------|--------------|
 | `PAKPAY_MODE` | `sandbox` | Flips **every** gateway between `sandbox` and `production` endpoints. |
 | `PAKPAY_GATEWAY` | `jazzcash` | Default gateway used when you call `PakPay::checkout()` without `gateway()`. |
+| `PAKPAY_ROUTE_ENABLED` | `true` | Register the hosted-redirect route. |
 | `PAKPAY_ROUTE_PREFIX` | `pakpay` | URL prefix for the hosted-redirect route (`/{prefix}/redirect/{token}`). |
+| `PAKPAY_ROUTE_NAME` | `pakpay.redirect` | Name of the hosted-redirect route. |
+| `PAKPAY_ROUTE_RATE_LIMIT` | `30` | Requests per minute per IP on the one-time redirect route. |
+| `PAKPAY_LOGGING` | `false` | Opt-in redacted logging of charge/callback/refund results. |
+| `PAKPAY_LOG_CHANNEL` | — | Log channel used when `PAKPAY_LOGGING` is on. |
+| `PAKPAY_HTTP_TIMEOUT` | `30` | Seconds before a gateway call times out. |
+| `PAKPAY_HTTP_CONNECT_TIMEOUT` | `10` | Seconds to establish the connection. |
+| `PAKPAY_HTTP_RETRIES` | `2` | Retries for read-only status inquiries. |
 | `PAKPAY_REDIRECT_TTL` | `10` | Minutes a signed hosted-checkout payload stays in the cache. The token is one-time regardless. |
 | `PAKPAY_IDEMPOTENCY_TTL` | `86400` | Seconds a charge/refund idempotency claim is remembered; a repeat is refused. `0` disables. |
 | `PAKPAY_CALLBACK_REPLAY_TTL` | `86400` | Seconds a delivered callback signature is remembered. `0` disables. |
@@ -229,7 +237,18 @@ Copy the block you need into your app's `.env`. Only fill in the gateways you us
 | `NAYAPAY_HASH_KEY` | — | HMAC signing key. |
 | `NAYAPAY_RETURN_URL` | — | Signed-return URL. |
 | `NAYAPAY_CURRENCY` | `PKR` | Transaction currency. |
-| **PayFast / Raast** | — | Scaffolded — `PAYFAST_*` / `RAAST_*` keys reserved, drivers not implemented yet. |
+| **PayFast** | | Implemented — hosted checkout, status, refund, void, IPN verify. |
+| `PAYFAST_MERCHANT_ID` | — | Merchant ID from onboarding. |
+| `PAYFAST_MERCHANT_NAME` | — | Merchant name (part of the checkout signature). |
+| `PAYFAST_SECURED_KEY` | — | Secured key (server-side only, never sent to the browser). |
+| `PAYFAST_RETURN_URL` | — | Success return URL. |
+| `PAYFAST_CANCEL_URL` | — | Cancel/failure return URL. |
+| `PAYFAST_IPN_URL` | — | IPN (callback) URL. |
+| `PAYFAST_CURRENCY` | `PKR` | Transaction currency. |
+| `PAYFAST_CALLBACK_CONFIRM_STATUS` | `true` | Confirm callbacks through the authenticated status API before reporting a state (the callback signature does not authenticate the status code). |
+| `PAYFAST_SANDBOX_API_URL` / `PAYFAST_SANDBOX_CHECKOUT_URL` | — | Sandbox base URLs from your merchant account. No default on purpose: sandbox must never silently point at the production host. |
+| `PAYFAST_API_URL` / `PAYFAST_CHECKOUT_URL` | PayFast production host | Production base URLs. |
+| **Raast** | — | Scaffolded — `RAAST_*` keys reserved, driver not implemented yet (aggregator only). |
 
 ### JazzCash
 
@@ -286,7 +305,10 @@ PAYFAST_MERCHANT_ID=
 PAYFAST_MERCHANT_NAME=
 PAYFAST_SECURED_KEY=
 PAYFAST_RETURN_URL=https://your-app.test/payments/payfast/return
+PAYFAST_CANCEL_URL=https://your-app.test/payments/payfast/cancel
 PAYFAST_IPN_URL=https://your-app.test/payments/payfast/ipn
+PAYFAST_SANDBOX_API_URL=        # from your merchant account; no default
+PAYFAST_SANDBOX_CHECKOUT_URL=   # sandbox must not point at the live host
 ```
 
 ### Raast
@@ -583,7 +605,8 @@ When you fill a key in `.env`, this is the **driver file** that actually uses it
 | `EASYPAISA_STORE_ID`, `EASYPAISA_HASH_KEY`, `EASYPAISA_ACCOUNT_NUM`, `EASYPAISA_RETURN_URL` | `pakpay.gateways.easypaisa.*` | `src/Drivers/EasyPaisaDriver.php` |
 | `SAFEPAY_CLIENT_KEY`, `SAFEPAY_SECRET_KEY`, `SAFEPAY_WEBHOOK_SECRET`, `SAFEPAY_RETURN_URL`, `SAFEPAY_CANCEL_URL`, `SAFEPAY_CURRENCY` | `pakpay.gateways.safepay.*` | `src/Drivers/SafepayDriver.php` |
 | `NAYAPAY_MERCHANT_ID`, `NAYAPAY_API_KEY`, `NAYAPAY_HASH_KEY`, `NAYAPAY_RETURN_URL`, `NAYAPAY_CURRENCY` | `pakpay.gateways.nayapay.*` | `src/Drivers/NayaPayDriver.php` |
-| `PAYFAST_*`, `RAAST_*` | `pakpay.gateways.payfast.*`, `…raast.*` | `src/Drivers/PayFastDriver.php`, `RaastDriver.php` (scaffolds) |
+| `PAYFAST_*` | `pakpay.gateways.payfast.*` | `src/Drivers/PayFastDriver.php` (implemented) |
+| `RAAST_*` | `pakpay.gateways.raast.*` | `src/Drivers/RaastDriver.php` (scaffold) |
 | `PAKPAY_MODE`, `PAKPAY_GATEWAY`, `PAKPAY_ROUTE_PREFIX` | `pakpay.mode`, `pakpay.default`, `pakpay.route.prefix` | `src/PakPayManager.php`, `src/PakPayServiceProvider.php` |
 
 ### `PaymentRequest` — what you build and pass in
@@ -724,7 +747,12 @@ for the env names. Read at runtime with `config('pakpay.<key>')`:
 |------------|-----|-----|
 | `pakpay.default` | `PAKPAY_GATEWAY` | Gateway used when you don't pass one to `gateway()`. |
 | `pakpay.mode` | `PAKPAY_MODE` | `sandbox` or `production` — flips every gateway's endpoints. |
+| `pakpay.route.enabled` | `PAKPAY_ROUTE_ENABLED` | Register the hosted-redirect route (default `true`). |
 | `pakpay.route.prefix` | `PAKPAY_ROUTE_PREFIX` | URL prefix for the hosted-redirect route. |
+| `pakpay.route.name` | `PAKPAY_ROUTE_NAME` | Name of the hosted-redirect route (default `pakpay.redirect`). |
+| `pakpay.route.rate_limit` | `PAKPAY_ROUTE_RATE_LIMIT` | Requests per minute per IP on the redirect route. |
+| `pakpay.logging.enabled` | `PAKPAY_LOGGING` | Opt-in redacted result logging. |
+| `pakpay.logging.channel` | `PAKPAY_LOG_CHANNEL` | Log channel for package logging. |
 | `pakpay.route.middleware` | — | Middleware array for that route (default `['web']`). |
 | `pakpay.redirect_ttl` | `PAKPAY_REDIRECT_TTL` | Minutes a stashed hosted-checkout payload stays valid (default `10`). |
 | `pakpay.gateways.<name>.*` | per-gateway `*` | Credentials + endpoints for each gateway. |
@@ -735,7 +763,7 @@ for the env names. Read at runtime with `config('pakpay.<key>')`:
 |-----------|:---------------:|----------------------|:---------:|:------:|:------:|:---------------------:|
 | JazzCash  | ✅              | ✅ Mobile Wallet      | No        | ✅     | ✅     | ✅ HMAC-SHA256         |
 | EasyPaisa | ✅              | ✅ Mobile Account/OTP | No        | ❌     | ✅     | ✅ HMAC-SHA256         |
-| Safepay   | ✅              | ❌ (hosted/PCI)       | No        | ✅     | ✅     | ✅ HMAC-SHA256 webhook |
+| Safepay   | ✅              | ❌ (hosted/PCI)       | No        | ✅     | ✅     | ✅ HMAC-SHA512 webhook |
 | NayaPay   | ✅              | ❌ (needs PCI)        | No        | ❌     | ✅     | ✅ HMAC-SHA256         |
 | PayFast   | ✅              | ❌ (hosted)           | No        | ✅ (+ void) | ✅ | ✅ IPN signature      |
 | Raast     | 🚧 scaffold     | 🚧                    | No        | 🚧     | 🚧     | 🚧                    |
@@ -846,7 +874,7 @@ kabhi chat, git ya browser mein mat rakho; sirf `.env` mein, server par.
 
 ## Har test kya check karta hai (test documentation)
 
-Poora suite: **179 tests, 410 assertions** — PHP 8.0–8.4, Laravel 8–13
+Poora suite (test count har release ke sath badalta hai, current count CI dekho) — PHP 8.0–8.4, Laravel 8–13
 matrix par CI mein chalta hai. Demo keys + `Http::fake()` use hote hain:
 koi real paisa, koi live gateway call nahi.
 
@@ -882,7 +910,7 @@ Demo keys ke sath `php examples/demo-all-gateways.php` chalaya, ye result aya:
 | Safepay | webhook `paid=yes tracker=track_demo` | SHA512 webhook verify hota hai |
 | NayaPay | callback `paid=yes amount=49999` | Signed return verify hota hai |
 | PayFast | IPN `paid=yes amount=49999 paisa` | IPN signature verify, amount paisa mein |
-| Poora suite | **179 passed, 410 assertions** | Har flow, har security check pass |
+| Poora suite (us din ka run) | **179 passed, 410 assertions** | Har flow, har security check pass |
 | Laravel 8 / PHP 8.0 | **174 passed** (pichla run, local reproduce karke fix kiya) | Purani Laravel par bhi sab chalta hai |
 | Laravel 12 / PHP 8.3 | **174 passed** (pichla run) | Nayi Laravel par bhi sab chalta hai |
 
@@ -1081,8 +1109,8 @@ refunds never exceed what was captured. Check support first with
 Yes — **Laravel 8 → 13 on PHP 8.0 → 8.4**. The package source deliberately
 avoids PHP 8.1-only syntax (native `enum`, `readonly` properties), so it
 installs cleanly on PHP 8.0 / Laravel 8; `$result->state` is a plain string
-constant (`PaymentState::PAID === 'paid'`). CI runs the full
-PHP 8.0–8.4 × Laravel 8–13 matrix, and the suite is **179 tests**.
+constant (`PaymentState::PAID === 'paid'`). CI runs the 10-combination
+PHP 8.0–8.4 / Laravel 8–13 matrix (see `.github/workflows/tests.yml`).
 On Laravel 13, Guzzle 8 is allowed (`guzzlehttp/guzzle ^7.2 || ^8.0`) —
 that fix shipped in v2.5.2 after real Safepay sandbox testing.
 
@@ -1124,7 +1152,7 @@ composer install        # installs dev deps (Pest, Testbench)
 composer test           # or: vendor/bin/pest
 ```
 
-Expected result: **179 passing tests (410 assertions)** — all green. ✅
+Expected result: **all tests passing** — all green. ✅ (Exact count grows per release; CI shows the current one.)
 
 > **Note on the dev toolchain.** The package *runtime* supports PHP `^8.0`, but
 > the *test* dependencies do not all go that low: Pest 3 / Testbench 11 need PHP
@@ -1195,7 +1223,7 @@ composer require "orchestra/testbench:^6.0 || ^7.0 || ^8.0 || ^9.0 || ^10.0 || ^
 ```
 
 Testbench → Laravel map: `6.*`→8, `7.*`→9, `8.*`→10, `9.*`→11, `10.*`→12, `11.*`→13.
-CI (`.github/workflows/ci.yml`) runs the full PHP 8.0–8.4 × Laravel 8–13 matrix
+CI (`.github/workflows/tests.yml`) runs the 10-combination PHP 8.0–8.4 / Laravel 8–13 matrix
 automatically on every push/PR.
 
 **Verified locally** — the v2.0.0 suite (121 tests) was run against every
@@ -1346,7 +1374,7 @@ sandbox account, keys kept only in the local `.env`:
 JazzCash and EasyPaisa sandbox portals were not issuing keys at test time;
 their keys come from merchant/developer onboarding. Until those arrive,
 JazzCash, EasyPaisa, NayaPay and PayFast are verified with demo keys and
-the test suite (179 tests), and Safepay is verified on a real sandbox
+the test suite, and Safepay is verified on a real sandbox
 account.
 ## PakPay v2.5.2 — user guide
 

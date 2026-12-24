@@ -8,6 +8,7 @@ use PakPay\PakPay\DTOs\PaymentResult;
 use PakPay\PakPay\DTOs\PaymentStatus;
 use PakPay\PakPay\DTOs\RefundResult;
 use PakPay\PakPay\Enums\PaymentState;
+use PakPay\PakPay\Exceptions\ValidationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 /**
@@ -38,7 +39,7 @@ final class FakeGatewayDriver implements GatewayDriver
     {
         $this->calls[] = ['method' => 'checkout', 'args' => [$request]];
         return new CheckoutSession(
-            redirect: new RedirectResponse('https://fake.pakpay.test/checkout/' . $request->orderId),
+            redirect: new RedirectResponse('https://fake.pakpay.test/checkout/' . rawurlencode($request->orderId)),
             transactionId: 'fake_txn_' . $request->orderId,
             gateway: $this->gatewayName,
             orderId: $request->orderId,
@@ -61,15 +62,52 @@ final class FakeGatewayDriver implements GatewayDriver
             success: true, state: PaymentState::PAID,
             transactionId: (string) $request->input('transaction_id', 'fake_txn'),
             orderId: $request->input('order_id') !== null ? (string) $request->input('order_id') : null,
-            amount: $request->input('amount') !== null ? (int) $request->input('amount') : null,
+            amount: is_numeric($request->input('amount')) && (int) $request->input('amount') >= 0 ? (int) $request->input('amount') : null,
             gateway: $this->gatewayName,
             raw: $request->all(),
         );
     }
     public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
-        $this->calls[] = ['method' => 'refund', 'args' => [$txnId, $amount]];
+        // Mirror the real drivers' validation so app tests cannot pass with
+        // input production would reject.
+        if (trim($txnId) === '') {
+            throw new ValidationException('Transaction id must not be empty.');
+        }
+        if ($amount <= 0) {
+            throw new ValidationException('Refund amount must be a positive integer in paisa.');
+        }
+        $this->calls[] = ['method' => 'refund', 'args' => [$txnId, $amount, $idempotencyKey]];
         return new RefundResult(success: true, transactionId: $txnId, refundId: 'fake_refund_' . $txnId, amount: $amount, gateway: $this->gatewayName);
+    }
+    public function void(string $txnId, ?string $idempotencyKey = null): PaymentStatus
+    {
+        if (trim($txnId) === '') {
+            throw new ValidationException('Transaction id must not be empty.');
+        }
+        $this->calls[] = ['method' => 'void', 'args' => [$txnId, $idempotencyKey]];
+        return new PaymentStatus(state: PaymentState::CANCELLED, transactionId: $txnId, gateway: $this->gatewayName);
+    }
+    /** @return array<string, string|null> */
+    public function smartButtonData(PaymentRequest $request): array
+    {
+        $this->calls[] = ['method' => 'smartButtonData', 'args' => [$request]];
+        return [
+            'environment' => 'sandbox',
+            'clientKey' => 'fake_client_key',
+            'tracker' => 'fake_txn_' . $request->orderId,
+            'orderId' => $request->orderId,
+            'amount' => (string) $request->amount,
+            'currency' => $request->currency,
+        ];
+    }
+    public function checkoutForm(PaymentRequest $request): string
+    {
+        $this->calls[] = ['method' => 'checkoutForm', 'args' => [$request]];
+        $action = 'https://fake.pakpay.test/checkout/' . rawurlencode($request->orderId);
+        return '<form method="POST" action="' . htmlspecialchars($action, ENT_QUOTES, 'UTF-8') . '">'
+            . '<input type="hidden" name="order_id" value="'
+            . htmlspecialchars($request->orderId, ENT_QUOTES, 'UTF-8') . '"></form>';
     }
     public function status(string $txnId): PaymentStatus
     {

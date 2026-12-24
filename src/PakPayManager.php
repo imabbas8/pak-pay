@@ -27,6 +27,7 @@ use PakPay\PakPay\Events\PaymentFailed;
 use PakPay\PakPay\Events\PaymentPaid;
 use PakPay\PakPay\Events\PaymentRefunded;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
+use PakPay\PakPay\Exceptions\ValidationException;
 use PakPay\PakPay\Support\Redactor;
 use PakPay\PakPay\Testing\FakeGatewayDriver;
 
@@ -42,6 +43,9 @@ use PakPay\PakPay\Testing\FakeGatewayDriver;
  */
 class PakPayManager extends Manager
 {
+    /** Set by fake(): every gateway (profiles included) resolves to it. */
+    private ?FakeGatewayDriver $fakeDriver = null;
+
     /**
      * The default gateway key, from config('pakpay.default').
      */
@@ -92,6 +96,12 @@ class PakPayManager extends Manager
      */
     public function gateway(?string $name = null, ?string $profile = null): GatewayDriver
     {
+        // fake() swaps EVERY gateway: a profile lookup must not bypass it
+        // and build a real driver with real credentials in app tests.
+        if ($this->fakeDriver !== null) {
+            return $this->fakeDriver;
+        }
+
         if ($profile !== null) {
             return $this->profileDriver($name ?? $this->getDefaultDriver(), $profile);
         }
@@ -226,7 +236,7 @@ class PakPayManager extends Manager
     }
 
     /**
-     * Build the PayFast driver instance (scaffold).
+     * Build the PayFast driver instance.
      */
     protected function createPayfastDriver(): GatewayDriver
     {
@@ -343,6 +353,7 @@ class PakPayManager extends Manager
     public function fake(): FakeGatewayDriver
     {
         $fake = new FakeGatewayDriver($this->getDefaultDriver());
+        $this->fakeDriver = $fake;
 
         foreach (['jazzcash', 'easypaisa', 'safepay', 'nayapay', 'payfast', 'raast'] as $name) {
             $this->extend($name, static fn (): FakeGatewayDriver => $fake);
@@ -444,6 +455,16 @@ class PakPayManager extends Manager
     {
         $driver = $this->gateway();
         // Custom drivers may implement only the contract's refund($txnId, $amount).
+        // An idempotency key such a driver cannot honour must fail loudly,
+        // never be silently dropped while money moves.
+        if ($idempotencyKey !== null
+            && (new \ReflectionMethod($driver, 'refund'))->getNumberOfParameters() < 3) {
+            throw GatewayException::fromResponse(
+                'pakpay',
+                'This gateway driver does not accept an idempotency key for refund(); '
+                . 'refusing to drop it silently.'
+            );
+        }
         $result = (new \ReflectionMethod($driver, 'refund'))->getNumberOfParameters() >= 3
             ? $driver->refund($txnId, $amount, $idempotencyKey)
             : $driver->refund($txnId, $amount);
@@ -461,6 +482,10 @@ class PakPayManager extends Manager
      */
     public function remainingRefundable(int $paidAmount, int $alreadyRefunded): int
     {
+        if ($paidAmount < 0 || $alreadyRefunded < 0) {
+            throw new ValidationException('Paid and already-refunded amounts must not be negative.', 'pakpay');
+        }
+
         return max(0, $paidAmount - $alreadyRefunded);
     }
 
@@ -518,6 +543,15 @@ class PakPayManager extends Manager
             throw UnsupportedFlowException::make('pakpay', 'void');
         }
 
+        if ($idempotencyKey !== null
+            && (new \ReflectionMethod($driver, 'void'))->getNumberOfParameters() < 2) {
+            throw GatewayException::fromResponse(
+                'pakpay',
+                'This gateway driver does not accept an idempotency key for void(); '
+                . 'refusing to drop it silently.'
+            );
+        }
+
         return (new \ReflectionMethod($driver, 'void'))->getNumberOfParameters() >= 2
             ? $driver->void($txnId, $idempotencyKey)
             : $driver->void($txnId);
@@ -533,9 +567,15 @@ class PakPayManager extends Manager
      */
     public function reconcile(iterable $results): array
     {
-        $summary = ['count' => 0, 'paid_count' => 0, 'paid_amount' => 0, 'failed_count' => 0, 'fee' => 0, 'net' => 0];
+        $summary = ['count' => 0, 'paid_count' => 0, 'paid_amount' => 0, 'failed_count' => 0, 'fee' => 0, 'net' => 0, 'duplicate_count' => 0];
 
         foreach ($results as $result) {
+            // A duplicate IPN delivery is the same money, not new money:
+            // counting it would double the settlement totals.
+            if ($result->isDuplicate()) {
+                $summary['duplicate_count'] = ($summary['duplicate_count'] ?? 0) + 1;
+                continue;
+            }
             $summary['count']++;
             if ($result->isPaid()) {
                 $summary['paid_count']++;
@@ -558,10 +598,36 @@ class PakPayManager extends Manager
 
     /** COD order ko online payment mein badlo: WhatsApp link with checkout. */
     public function codToOnline(\PakPay\PakPay\DTOs\PaymentRequest $r, string $shop = ''): array
-    { $l=$this->paymentLink($r); $l['whatsapp']=\PakPay\PakPay\Support\Growth::whatsAppLink($r->customer,$l['url'],$shop); return $l; }
+    {
+        $this->assertWhatsAppCustomer($r);
+        $l = $this->paymentLink($r);
+        $l['whatsapp'] = \PakPay\PakPay\Support\Growth::whatsAppLink($r->customer, $l['url'], $shop);
+
+        return $l;
+    }
+
     /** Failed payment recovery: naya link + WhatsApp message. */
     public function recoverPayment(\PakPay\PakPay\DTOs\PaymentRequest $r): array
-    { $l=$this->paymentLink($r); $l['whatsapp']=\PakPay\PakPay\Support\Growth::recoveryMessage($r->customer,$l['url']); return $l; }
+    {
+        $this->assertWhatsAppCustomer($r);
+        $l = $this->paymentLink($r);
+        $l['whatsapp'] = \PakPay\PakPay\Support\Growth::recoveryMessage($r->customer, $l['url']);
+
+        return $l;
+    }
+
+    /**
+     * Validate BEFORE paymentLink(): starting a checkout (and burning its
+     * idempotency claim) for a customer we cannot message is wasted money
+     * movement, and a null customer must be a clear validation error,
+     * not a TypeError deep inside Growth.
+     */
+    private function assertWhatsAppCustomer(\PakPay\PakPay\DTOs\PaymentRequest $r): void
+    {
+        if ($r->customer === null || ! $r->customer->mobile) {
+            throw new ValidationException('Customer mobile is required for WhatsApp link.', 'pakpay');
+        }
+    }
     public function subscriptionSchedule(int $a,string $e,int $c,string $s): array { return \PakPay\PakPay\Support\Growth::subscriptionSchedule($a,$e,$c,$s); }
     public function installments(int $t,int $m): array { return \PakPay\PakPay\Support\Growth::installments($t,$m); }
     public function splitPayment(int $t,array $p): array { return \PakPay\PakPay\Support\Growth::split($t,$p); }

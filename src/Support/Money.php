@@ -22,6 +22,11 @@ final class Money
         $negative = str_starts_with($decimal, '-');
         $decimal = ltrim($decimal, '-');
         [$whole, $frac] = array_pad(explode('.', $decimal, 2), 2, '');
+        // Bound the digit count before casting: a huge digit string would
+        // silently saturate to PHP_INT_MAX instead of failing loudly.
+        if (strlen(ltrim($whole, '0')) > 15) {
+            throw new ValidationException("Amount [{$decimal}] is too large.");
+        }
         $paisa = ((int) $whole * 100) + (int) str_pad($frac, 2, '0');
         return $negative ? -$paisa : $paisa;
     }

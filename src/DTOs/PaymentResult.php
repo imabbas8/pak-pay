@@ -10,6 +10,8 @@ use JsonSerializable;
 use Illuminate\Support\Arr;
 use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\PaymentMismatchException;
+use PakPay\PakPay\Exceptions\ValidationException;
+use PakPay\PakPay\Support\Redactor;
 
 /**
  * Immutable result of a charge() or verifyCallback() operation.
@@ -44,6 +46,12 @@ final class PaymentResult implements JsonSerializable
         private ?DateTimeImmutable $createdAt = null,
         private bool $duplicate = false,
     ) {
+        if (! in_array($state, PaymentState::all(), true)) {
+            throw new ValidationException("PaymentResult state [{$state}] is not a valid PaymentState.");
+        }
+        if ($amount !== null && $amount < 0) {
+            throw new ValidationException('PaymentResult amount must not be negative.');
+        }
         $this->createdAt = $createdAt ?? new DateTimeImmutable();
     }
 
@@ -123,7 +131,9 @@ final class PaymentResult implements JsonSerializable
             'amount' => $this->amount,
             'gateway_code' => $this->gatewayCode,
             'message' => $this->message,
-            'raw' => $this->raw,
+            // Redacted: toArray() is what gets logged/persisted. The full
+            // payload stays available via rawPayload() / rawValue().
+            'raw' => Redactor::redact($this->raw),
             'gateway' => $this->gateway,
             'duplicate' => $this->duplicate,
             'created_at' => $this->createdAt?->format(DATE_ATOM),
