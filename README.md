@@ -34,6 +34,9 @@ One contract for every gateway. Every driver verifies its own callback signature
 - **Security fix:** PayFast callbacks are confirmed through the authenticated
   status API before a state is reported, so a forged callback cannot mark an
   order paid. Thanks to Ahsan Ali for finding this.
+- **PayFast token retry:** the access-token call now retries after a
+  timeout (same retry settings as the status call), so one slow token
+  response no longer fails a status check or refund outright.
 - **Refund reconciliation:** refunds check gateway status first — a missing
   IPN no longer blocks a legitimate refund, and duplicate or wrong refunds
   are refused before the gateway call.

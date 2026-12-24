@@ -5,6 +5,7 @@ declare(strict_types=1);
 use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Facades\PakPay;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 
@@ -72,4 +73,27 @@ it('reports paid only when status confirmation agrees', function (): void {
     expect($result->isPaid())->toBeTrue()
         ->and($result->amount)->toBe(15000)
         ->and($result->transactionId)->toBe('TX-PF-9');
+});
+
+it('retries the PayFast token call after a timeout before status inquiry', function (): void {
+    $tokenAttempts = 0;
+
+    Http::fake(function ($request) use (&$tokenAttempts) {
+        if (str_contains($request->url(), '/token')) {
+            $tokenAttempts++;
+
+            if ($tokenAttempts === 1) {
+                throw new ConnectionException('Connection timed out');
+            }
+
+            return Http::response(['token' => 'demo_token_123'], 200);
+        }
+
+        return Http::response(['code' => '00', 'status_msg' => 'Processed OK', 'txnamt' => '150.00'], 200);
+    });
+
+    $status = PakPay::gateway('payfast')->status('TX-PF-9');
+
+    expect($status->isPaid())->toBeTrue()
+        ->and($tokenAttempts)->toBe(2);
 });

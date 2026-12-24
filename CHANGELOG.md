@@ -8,6 +8,9 @@
 - Multi-merchant profiles never inherit base credentials/secrets; missing
   profile credentials fail loudly. Idempotency and callback-replay cache
   guards are isolated per merchant.
+- PayFast access-token call now retries after a timeout (same retry
+  settings as the status call), so one slow token response no longer
+  fails a status check or refund outright.
 - Security fix: PayFast callbacks are confirmed through the authenticated
   status API before a state is reported, so a forged callback cannot mark
   an order paid (thanks to Ahsan Ali).
