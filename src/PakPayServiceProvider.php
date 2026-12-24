@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace PakPay\PakPay;
 
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use PakPay\PakPay\Events\PaymentPaid;
+use PakPay\PakPay\WhatsApp\SendWhatsAppReceipt;
+use PakPay\PakPay\WhatsApp\WhatsAppClient;
 
 /**
  * Registers PakPay with the Laravel container.
@@ -29,6 +33,12 @@ final class PakPayServiceProvider extends ServiceProvider
 
         // Allow `app('pakpay')` and the facade accessor to resolve the manager.
         $this->app->alias(PakPayManager::class, 'pakpay');
+
+        // Optional WhatsApp client (reads config lazily; a silent no-op
+        // until pakpay.whatsapp is enabled and configured).
+        $this->app->singleton(WhatsAppClient::class, static function (): WhatsAppClient {
+            return new WhatsAppClient();
+        });
     }
 
     /**
@@ -37,6 +47,13 @@ final class PakPayServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadRoutesFrom(__DIR__ . '/../routes/web.php');
+
+        // WhatsApp receipts: only listen when the feature is switched on.
+        // The listener itself no-ops when no customer mobile is known, and
+        // sends on the queue so payments never wait on WhatsApp.
+        if (config('pakpay.whatsapp.enabled', false)) {
+            Event::listen(PaymentPaid::class, SendWhatsAppReceipt::class);
+        }
 
         if ($this->app->runningInConsole()) {
             $this->commands([\PakPay\PakPay\Console\DoctorCommand::class]);

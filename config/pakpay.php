@@ -67,6 +67,75 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | WhatsApp (optional, OFF by default)
+    |--------------------------------------------------------------------------
+    |
+    | Send payment receipts and payment links through the official WhatsApp
+    | Cloud API (Meta Graph API), and optionally run a small command bot
+    | (help / pay <amount> / status <id>) on a webhook. Nothing here runs
+    | until you switch it on AND provide your own Meta credentials — see
+    | the "WhatsApp receipts, payment links and bot" README section for
+    | the full Meta setup. Keep the token/secret in .env only, never in
+    | code or git.
+    |
+    | Note the WhatsApp 24-hour rule: free-form text can only be sent
+    | within 24 hours of the customer's last message to you. Outside that
+    | window Meta only allows a pre-approved template message, so set
+    | WHATSAPP_RECEIPT_TEMPLATE to your approved receipt template name
+    | (body parameters: {{1}} order id, {{2}} amount, {{3}} gateway).
+    |
+    */
+
+    'whatsapp' => [
+        'enabled' => env('PAKPAY_WHATSAPP_ENABLED', false),
+
+        // Permanent access token + phone number id from your Meta app
+        // (WhatsApp > API Setup). The phone number id is NOT the number
+        // itself; it is the numeric id shown next to it.
+        'api_token' => env('WHATSAPP_API_TOKEN'),
+        'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
+        'api_version' => env('WHATSAPP_API_VERSION', 'v21.0'),
+
+        // Webhook verification: you invent verify_token and paste the same
+        // value into the Meta dashboard. app_secret is your Meta app's
+        // secret (App settings > Basic) and is used to verify the
+        // X-Hub-Signature-256 header on every incoming webhook POST.
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
+
+        // Approved template used for receipts when set (recommended for
+        // messages outside the 24-hour window). Empty = plain text receipt.
+        'receipt_template' => env('WHATSAPP_RECEIPT_TEMPLATE'),
+
+        // Receipt/bot language: 'ur' (Roman Urdu, default) or 'en'.
+        'language' => env('WHATSAPP_LANGUAGE', 'ur'),
+
+        // Shop name shown in payment-link messages (optional).
+        'shop_name' => env('WHATSAPP_SHOP_NAME'),
+
+        // Queue receipts are dispatched to (null = your default queue).
+        'queue' => env('PAKPAY_WHATSAPP_QUEUE'),
+
+        // Seconds to wait on the Graph API before giving up (a WhatsApp
+        // failure never blocks or fails a payment).
+        'timeout' => (int) env('WHATSAPP_TIMEOUT', 15),
+
+        // Command bot webhook. The route is only registered when
+        // bot_enabled is true. Point Meta's webhook at
+        // https://your-app.example/<webhook_path>.
+        'bot_enabled' => env('PAKPAY_WHATSAPP_BOT_ENABLED', false),
+        'webhook_path' => env('WHATSAPP_WEBHOOK_PATH', 'pakpay/whatsapp/webhook'),
+        // Requests per minute per IP on the webhook route (throttle).
+        'webhook_rate_limit' => (int) env('WHATSAPP_WEBHOOK_RATE_LIMIT', 60),
+
+        // Bounds for the bot's `pay <amount>` command, in paisa
+        // (default: Rs 1 to Rs 1,000,000). Amounts outside are refused.
+        'bot_min_amount' => (int) env('WHATSAPP_BOT_MIN_AMOUNT', 100),
+        'bot_max_amount' => (int) env('WHATSAPP_BOT_MAX_AMOUNT', 100000000),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Hosted-redirect Payload Lifetime
     |--------------------------------------------------------------------------
     |
