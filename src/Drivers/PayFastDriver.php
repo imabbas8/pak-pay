@@ -251,7 +251,9 @@ final class PayFastDriver extends AbstractGatewayDriver
                 'txnamt' => $request?->amountAsDecimal(),
                 'currency_code' => $request?->currency ?? 'PKR',
             ], static fn ($v): bool => $v !== null)
-        ), 'PayFast access token');
+            // Fetching a token moves no money, so it is safe to retry even
+            // when the call it unlocks (refund/void) must not be retried.
+        ), 'PayFast access token', retryable: true);
 
         $data = $this->decodeResponse($response);
         $token = $data['token'] ?? $data['access_token'] ?? null;
