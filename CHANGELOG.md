@@ -4,6 +4,7 @@
 
 - Match-before-announce (order/amount/currency) before PaymentPaid/WhatsApp receipt
 - Cumulative refund cap ledger; pakpay:reconcile IPN-miss recovery command
+- Refund refused before the gateway call when status confirms paid but reports no captured amount (caps cannot be checked)
 - Unknown gateway codes stay unknown (no double-debit retry); profile events
 - Optional database idempotency store + migration; 7-day replay window; callback max-age option
 - checkoutFields/checkoutForm idempotency claim; Safepay token out of handed-out URL

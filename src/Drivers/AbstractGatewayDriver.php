@@ -435,17 +435,25 @@ abstract class AbstractGatewayDriver implements GatewayDriver
                 .'Reconcile with status() once it is paid; a missing IPN alone is not proof of payment.');
         }
 
-        if ($status->amount !== null && $amount > $status->amount) {
+        // Paid without a captured amount cannot be capped: neither the
+        // over-amount check nor the cumulative ledger below could run,
+        // so a wrong refund would reach the gateway unchecked. Refuse
+        // here; reconcile again once status reports the amount.
+        if ($status->amount === null || $status->amount <= 0) {
+            throw GatewayException::fromResponse($this->name(),
+                "Refund refused: gateway status for transaction [{$txnId}] reports paid but no captured amount, "
+                .'so the refund cannot be checked against what was captured.');
+        }
+
+        if ($amount > $status->amount) {
             throw GatewayException::fromResponse($this->name(),
                 "Refund refused: {$amount} paisa exceeds the captured {$status->amount} paisa for transaction [{$txnId}].");
         }
         // Cumulative cap: partial refunds together must never exceed captured.
-        if ($status->amount !== null) {
-            $already = ClaimStore::getInt($this->refundLedgerKey($txnId));
-            if ($already + $amount > $status->amount) {
-                throw GatewayException::fromResponse($this->name(),
-                    "Refund refused: {$already} paisa already refunded of {$status->amount} captured for transaction [{$txnId}]; {$amount} more would exceed it.");
-            }
+        $already = ClaimStore::getInt($this->refundLedgerKey($txnId));
+        if ($already + $amount > $status->amount) {
+            throw GatewayException::fromResponse($this->name(),
+                "Refund refused: {$already} paisa already refunded of {$status->amount} captured for transaction [{$txnId}]; {$amount} more would exceed it.");
         }
 
         return $status;

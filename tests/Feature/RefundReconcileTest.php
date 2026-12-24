@@ -46,6 +46,21 @@ it('refuses refund above the captured amount reported by status', function (): v
     Http::assertNotSent(fn ($request) => str_contains($request->url(), '/refund'));
 });
 
+it('refuses refund when paid status reports no captured amount, without calling refund', function (): void {
+    // Paid alone is not enough: without the captured amount the
+    // over-amount and cumulative caps cannot be checked, so a wrong
+    // refund could reach the gateway. Refuse before the money moves.
+    Http::fake([
+        'sandbox.jazzcash.test/status' => Http::response(['pp_ResponseCode' => '000'], 200),
+        'sandbox.jazzcash.test/refund' => Http::response(['pp_ResponseCode' => '000'], 200),
+    ]);
+
+    expect(fn () => PakPay::gateway('jazzcash')->refund('T-NO-AMOUNT', 5000))
+        ->toThrow(GatewayException::class, 'no captured amount');
+
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), '/refund'));
+});
+
 it('a refused reconcile does not burn the idempotency claim', function (): void {
     Http::fake([
         'sandbox.jazzcash.test/status' => Http::sequence()
