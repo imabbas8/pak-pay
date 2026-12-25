@@ -46,6 +46,22 @@ One contract for every gateway. Every driver verifies its own callback signature
   a small command bot (`help` / `pay <amount>` / `status <id>`) through the
   official WhatsApp Cloud API. See
   [WhatsApp receipts, payment links and bot](#whatsapp-receipts-payment-links-and-bot-optional).
+- **Durable signed payment links:** `PakPay::createPaymentLink()` creates an
+  encrypted link with expiry and revoke; checkout starts at click time, so a
+  WhatsApp/email link opened hours later still works.
+- **Callback simulator:** `PakPay::simulateCallback()` builds correctly signed
+  JazzCash/EasyPaisa/NayaPay/Safepay callbacks for local handler testing.
+- **Optional fraud/velocity guard (off by default):** per-mobile/per-order
+  hourly caps, amount ceiling and blocked mobiles (`PAKPAY_FRAUD_*`).
+- **Money-safety audit fixes:** order/amount/currency match before
+  `PaymentPaid`/WhatsApp receipt, cumulative refund cap with atomic ledger,
+  `pakpay:reconcile` for missed IPNs, unknown gateway codes stay unknown,
+  optional database idempotency store, and Safepay token kept out of the
+  handed-out URL.
+- **Deep security fixes:** a forged PayFast callback cannot burn the genuine
+  paid IPN, confirmed-paid requires basket+amount proof, negative amounts and
+  cross-merchant callbacks are refused, secrets stay out of logs, and the
+  WhatsApp bot no longer discloses status amounts.
 - Full history: [CHANGELOG.md](CHANGELOG.md).
 
 ## Table of contents

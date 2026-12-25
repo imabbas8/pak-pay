@@ -1,6 +1,6 @@
 # Changelog
 
-## Audit fixes (unreleased, same v2.6.1 line — no new version yet)
+## v2.6.1 - 2026-12-24
 
 - Durable signed payment links: `PakPay::createPaymentLink()` (encrypted
   payload, expiry, revoke) — checkout starts at click time, so WhatsApp/email
@@ -29,8 +29,6 @@
 - checkoutFields/checkoutForm idempotency claim; Safepay token out of handed-out URL
 - CI workflow files prepared (quality gates + PHP matrix) — enable via GitHub
 - SECURITY/support email corrected; Raast removed from composer keywords
-
-## v2.6.1 - 2026-12-24
 
 - Refund reconciles first: gateway `status()` must confirm PAID (and the
   captured amount) before a refund is sent, so a missing IPN no longer
