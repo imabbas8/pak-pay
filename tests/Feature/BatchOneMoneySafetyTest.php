@@ -19,7 +19,7 @@ function batchOneJazzRequest(string $orderId = 'ORDER-1'): PaymentRequest
     return new PaymentRequest(
         amount: 10000,
         orderId: $orderId,
-        customer: new Customer(mobile: '03019680302', cnicLast6: '123456'),
+        customer: new Customer(mobile: '03001234567', cnicLast6: '123456'),
     );
 }
 
@@ -35,7 +35,7 @@ it('reports an initiated EasyPaisa OTP charge as processing, not paid', function
     $result = PakPay::gateway('easypaisa')->charge(new PaymentRequest(
         amount: 15000,
         orderId: 'ORDER-OTP',
-        customer: new Customer(mobile: '03019680302'),
+        customer: new Customer(mobile: '03001234567'),
     ));
 
     expect($result->state)->toBe(PaymentState::PROCESSING)
@@ -55,7 +55,7 @@ it('reports a refused EasyPaisa charge as failed and allows a retry', function (
     $request = new PaymentRequest(
         amount: 15000,
         orderId: 'ORDER-RETRY',
-        customer: new Customer(mobile: '03019680302'),
+        customer: new Customer(mobile: '03001234567'),
     );
 
     $first = PakPay::gateway('easypaisa')->charge($request);

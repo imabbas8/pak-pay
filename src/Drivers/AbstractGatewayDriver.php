@@ -220,7 +220,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
 
         throw GatewayException::fromResponse(
             $this->name(),
-            "Unsafe {$label} [{$url}]: gateway URLs must use https"
+            "Unsafe {$label}: gateway URLs must use https"
             .($this->isProduction() ? ' in production.' : ' (http is only allowed for localhost in sandbox).')
         );
     }
@@ -403,7 +403,9 @@ abstract class AbstractGatewayDriver implements GatewayDriver
         $parts = [];
         foreach ($this->config as $key => $value) {
             if (is_string($value) && $value !== ''
-                && preg_match('/merchant|store|client|secret|password|salt|hash|api_key|secured|account|webhook/i', (string) $key)) {
+                // Identity only, never secrets: rotating a password/salt must
+                // not reset idempotency, replay or refund-ledger guards.
+                && preg_match('/^(merchant_id|merchant_name|store_id|client_key|account_num)$/', (string) $key)) {
                 $parts[(string) $key] = $value;
             }
         }
@@ -435,20 +437,48 @@ abstract class AbstractGatewayDriver implements GatewayDriver
                 .'Reconcile with status() once it is paid; a missing IPN alone is not proof of payment.');
         }
 
-        if ($status->amount !== null && $amount > $status->amount) {
+        // Paid without a captured amount cannot be capped: neither the
+        // over-amount check nor the cumulative ledger below could run,
+        // so a wrong refund would reach the gateway unchecked. Refuse
+        // here; reconcile again once status reports the amount.
+        if ($status->amount === null || $status->amount <= 0) {
+            throw GatewayException::fromResponse($this->name(),
+                "Refund refused: gateway status for transaction [{$txnId}] reports paid but no captured amount, "
+                .'so the refund cannot be checked against what was captured.');
+        }
+
+        if ($amount > $status->amount) {
             throw GatewayException::fromResponse($this->name(),
                 "Refund refused: {$amount} paisa exceeds the captured {$status->amount} paisa for transaction [{$txnId}].");
         }
         // Cumulative cap: partial refunds together must never exceed captured.
-        if ($status->amount !== null) {
-            $already = ClaimStore::getInt($this->refundLedgerKey($txnId));
-            if ($already + $amount > $status->amount) {
-                throw GatewayException::fromResponse($this->name(),
-                    "Refund refused: {$already} paisa already refunded of {$status->amount} captured for transaction [{$txnId}]; {$amount} more would exceed it.");
-            }
+        $already = ClaimStore::getInt($this->refundLedgerKey($txnId));
+        if ($already + $amount > $status->amount) {
+            throw GatewayException::fromResponse($this->name(),
+                "Refund refused: {$already} paisa already refunded of {$status->amount} captured for transaction [{$txnId}]; {$amount} more would exceed it.");
         }
 
         return $status;
+    }
+
+    /**
+     * Per-transaction refund lock: two concurrent partial refunds must not
+     * both pass the cumulative cap check against the same ledger value.
+     * Returns lock key to release, or throws DuplicatePaymentException.
+     */
+    protected function claimRefundLock(string $txnId): string
+    {
+        $key = 'pakpay:refund-lock:'.$this->name().':'.$this->merchantFingerprint().':'.hash('sha256', $txnId);
+        if (! ClaimStore::add($key, 120)) {
+            throw DuplicatePaymentException::make($this->name(), 'refund');
+        }
+
+        return $key;
+    }
+
+    protected function releaseRefundLock(string $key): void
+    {
+        ClaimStore::forget($key);
     }
 
     private function refundLedgerKey(string $txnId): string
@@ -461,7 +491,7 @@ abstract class AbstractGatewayDriver implements GatewayDriver
     {
         $ttl = (int) config('pakpay.refund_ledger_ttl', 31536000);
         if ($ttl > 0 && $amount > 0) {
-            ClaimStore::putInt($this->refundLedgerKey($txnId), ClaimStore::getInt($this->refundLedgerKey($txnId)) + $amount, $ttl);
+            ClaimStore::incrementInt($this->refundLedgerKey($txnId), $amount, $ttl);
         }
     }
 
@@ -501,13 +531,32 @@ abstract class AbstractGatewayDriver implements GatewayDriver
             if (! is_scalar($v) || (string) $v === '') {
                 continue;
             }
-            $ts = is_numeric($v) ? (int) $v : strtotime((string) $v);
+            $ts = self::parseCallbackTimestamp((string) $v);
             if ($ts !== false && $ts > 0 && abs(time() - $ts) > $max) {
                 throw SignatureVerificationException::replayDetected($this->name());
             }
 
             return;
         }
+    }
+
+    /** Parse gateway timestamps: unix, unix-ms, YmdHis (Karachi), or date string. */
+    private static function parseCallbackTimestamp(string $v): int|false
+    {
+        $v = trim($v);
+        if (preg_match('/^\d{14}$/', $v) === 1) {
+            $dt = \DateTimeImmutable::createFromFormat('YmdHis', $v, new \DateTimeZone('Asia/Karachi'));
+
+            return $dt === false ? false : $dt->getTimestamp();
+        }
+        if (is_numeric($v)) {
+            $n = (int) $v;
+
+            return $n > 9999999999 ? intdiv($n, 1000) : $n;
+        }
+        $dt = date_create_immutable($v, new \DateTimeZone('Asia/Karachi'));
+
+        return $dt === false ? false : $dt->getTimestamp();
     }
 
     /** Currency reported by gateway payload, if any. @param array<string,mixed> $payload */
@@ -596,8 +645,16 @@ abstract class AbstractGatewayDriver implements GatewayDriver
     {
         $value = $this->config[$key] ?? null;
 
-        if (! is_string($value) || $value === '') {
+        if (! is_string($value) || trim($value) === '') {
             throw GatewayException::missingConfig($this->name(), $key);
+        }
+
+        $value = trim($value);
+        if ($this->isProduction()
+            && preg_match('/secret|password|salt|hash_key|secured_key|webhook/i', $key) === 1
+            && strlen($value) < 8) {
+            throw GatewayException::fromResponse($this->name(),
+                "Config [{$key}] is too weak for production (minimum 8 characters).");
         }
 
         return $value;

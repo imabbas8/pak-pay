@@ -26,7 +26,7 @@ final class Customer implements JsonSerializable
     /**
      * @param  string|null  $name  Customer full name.
      * @param  string|null  $email  Customer email address.
-     * @param  string|null  $mobile  Mobile number (MSISDN), e.g. "03019680302".
+     * @param  string|null  $mobile  Mobile number (MSISDN), e.g. "03001234567".
      * @param  string|null  $cnicLast6  Last 6 digits of the customer CNIC, if required by the gateway.
      */
     public function __construct(
@@ -93,7 +93,7 @@ final class Customer implements JsonSerializable
 
         if (preg_match('/^03\d{9}$/', $digits) !== 1) {
             throw new ValidationException(
-                "Customer mobile must be a Pakistani mobile number like 03019680302, got [{$mobile}]."
+                "Customer mobile must be a Pakistani mobile number like 03001234567, got [{$mobile}]."
             );
         }
 

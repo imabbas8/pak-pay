@@ -41,7 +41,7 @@ $endpoints = ['sandbox' => [], 'production' => []];
 echo "== PakPay demo (demo keys, sandbox) ==\n\n";
 
 // Money + customer normalisation
-$request = PaymentRequest::fromRupees('499.99', 'ORDER-DEMO-1', new Customer(mobile: '+923019680302', email: 'demo@shop.test'));
+$request = PaymentRequest::fromRupees('499.99', 'ORDER-DEMO-1', new Customer(mobile: '+923001234567', email: 'demo@shop.test'));
 echo "Money: Rs 499.99 = {$request->amount} paisa; mobile normalised to {$request->customer->mobile}\n";
 echo 'Redactor: ' . json_encode(Redactor::redact(['pp_Password' => 'x', 'amount' => 49999])) . "\n\n";
 
@@ -65,7 +65,7 @@ try {
 
 // EasyPaisa merchant hash
 $easy = new EasyPaisaDriver([
-    'store_id' => 'store-demo', 'hash_key' => '1234567890123456', 'account_num' => '03019680302',
+    'store_id' => 'store-demo', 'hash_key' => '1234567890123456', 'account_num' => '03001234567',
     'return_url' => 'https://shop.test/return', 'endpoints' => $endpoints,
 ], 'sandbox');
 $hash = $easy->merchantHashedReq(['amount' => '499.99', 'orderRefNum' => 'ORDER-DEMO-1', 'storeId' => 'store-demo']);

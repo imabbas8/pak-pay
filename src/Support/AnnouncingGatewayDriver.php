@@ -25,11 +25,14 @@ final class AnnouncingGatewayDriver implements GatewayDriver
 
     public function checkout(PaymentRequest $r): RedirectResponse
     {
+        VelocityGuard::check($r);
+
         return $this->inner->checkout($r);
     }
 
     public function charge(PaymentRequest $r): PaymentResult
     {
+        VelocityGuard::check($r);
         $x = $this->inner->charge($r);
         ($this->announce)($x, $r);
 
@@ -39,6 +42,16 @@ final class AnnouncingGatewayDriver implements GatewayDriver
     public function verifyCallback(Request $r): PaymentResult
     {
         $x = $this->inner->verifyCallback($r);
+        ($this->announce)($x, null);
+
+        return $x;
+    }
+
+    /** Verify, run $assert (expected order/amount) BEFORE announcing paid. */
+    public function verifyCallbackChecked(Request $r, callable $assert): PaymentResult
+    {
+        $x = $this->inner->verifyCallback($r);
+        $assert($x);
         ($this->announce)($x, null);
 
         return $x;
@@ -55,6 +68,31 @@ final class AnnouncingGatewayDriver implements GatewayDriver
     public function status(string $t): PaymentStatus
     {
         return $this->inner->status($t);
+    }
+
+    public function name(): string
+    {
+        return method_exists($this->inner, 'name') ? $this->inner->name() : 'gateway';
+    }
+
+    public function supports(string $capability): bool
+    {
+        return method_exists($this->inner, 'supports') && $this->inner->supports($capability);
+    }
+
+    /** @return list<string> */
+    public function capabilities(): array
+    {
+        return method_exists($this->inner, 'capabilities') ? $this->inner->capabilities() : [];
+    }
+
+    public function beginCheckout(PaymentRequest $r): \PakPay\PakPay\DTOs\CheckoutSession
+    {
+        VelocityGuard::check($r);
+
+        return method_exists($this->inner, 'beginCheckout')
+            ? $this->inner->beginCheckout($r)
+            : new \PakPay\PakPay\DTOs\CheckoutSession($this->inner->checkout($r), null, $this->name(), $r->orderId);
     }
 
     public function __call($m, $args)

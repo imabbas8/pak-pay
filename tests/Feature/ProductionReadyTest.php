@@ -80,7 +80,7 @@ it('subscription schedule is strict about date, every and count', function (): v
 });
 
 it('whatsapp link strips shop control characters and requires https', function (): void {
-    $customer = new Customer('Ali', null, '03019680302');
+    $customer = new Customer('Ali', null, '03001234567');
     $link = Growth::whatsAppLink($customer, 'https://pay.test/x', "My\nShop\r\nEvil");
     $text = urldecode((string) parse_url($link, PHP_URL_QUERY));
 

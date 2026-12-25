@@ -172,7 +172,7 @@ final class WhatsAppClient
 
     /**
      * Normalise a mobile number to international digits (no '+'), e.g.
-     * 03019680302 / +923019680302 / 00923019680302 all become 923019680302.
+     * 03001234567 / +923001234567 / 00923001234567 all become 923001234567.
      * Returns null when the number cannot be a real mobile number.
      */
     public static function normaliseNumber(string $number): ?string

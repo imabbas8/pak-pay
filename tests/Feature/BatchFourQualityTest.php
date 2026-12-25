@@ -30,7 +30,7 @@ it('duplicate charge is refused even when the first is still in flight', functio
     $request = new PaymentRequest(
         amount: 10000,
         orderId: 'O-DUP',
-        customer: new Customer(mobile: '03019680302', cnicLast6: '123456'),
+        customer: new Customer(mobile: '03001234567', cnicLast6: '123456'),
     );
 
     PakPay::gateway('jazzcash')->charge($request);

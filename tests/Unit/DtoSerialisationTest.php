@@ -14,7 +14,7 @@ it('round-trips a payment request through an array', function (): void {
         amount: 15000,
         orderId: 'ORDER-1',
         description: 'Two shirts',
-        customer: new Customer(name: 'Ali', mobile: '03019680302', cnicLast6: '123456'),
+        customer: new Customer(name: 'Ali', mobile: '03001234567', cnicLast6: '123456'),
         meta: ['cart' => 42],
     );
 
@@ -71,7 +71,7 @@ it('serialises a refund result', function (): void {
 });
 
 it('serialises a customer with the keys fromArray reads', function (): void {
-    $customer = new Customer(name: 'Ali', email: 'ali@shop.test', mobile: '03019680302', cnicLast6: '123456');
+    $customer = new Customer(name: 'Ali', email: 'ali@shop.test', mobile: '03001234567', cnicLast6: '123456');
 
     expect(Customer::fromArray($customer->toArray())->toArray())->toBe($customer->toArray());
 });

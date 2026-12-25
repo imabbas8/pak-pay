@@ -156,7 +156,16 @@ final class WhatsAppWebhookController
     {
         // Meta re-delivers until it sees a 200; never run a command twice
         // for the same message id (a duplicate "pay" must not mint links).
-        if ($messageId !== '' && ! Cache::add('pakpay:whatsapp:msg:'.$messageId, 1, 3600)) {
+        if ($messageId !== '' && ! \PakPay\PakPay\Support\ClaimStore::add('pakpay:whatsapp:msg:'.$messageId, 604800)) {
+            return;
+        }
+
+        // Per-sender limit: route throttle is per-IP (Meta's shared IPs),
+        // so without this one sender can mint links / probe ids freely.
+        $limit = max(1, (int) config('pakpay.whatsapp.bot_sender_limit_per_hour', 20));
+        $countKey = 'pakpay:whatsapp:sender:'.hash('sha256', $from);
+        Cache::add($countKey, 0, 3600);
+        if ((int) Cache::increment($countKey) > $limit) {
             return;
         }
 
@@ -256,9 +265,8 @@ final class WhatsAppWebhookController
             ? "Id {$id} ka status: {$status->state}"
             : "Status for {$id}: {$status->state}";
 
-        if ($status->amount !== null) {
-            $reply .= ' (Rs '.WhatsAppClient::formatRupees((int) $status->amount).')';
-        }
+        // Amount deliberately not disclosed: the bot cannot prove the
+        // sender owns this transaction id.
 
         return $reply;
     }

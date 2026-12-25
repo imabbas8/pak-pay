@@ -194,7 +194,7 @@ Optional production settings:
 PAKPAY_ROUTE_PREFIX=pakpay              # URL prefix for the hosted-redirect route
 PAKPAY_REDIRECT_TTL=10                  # minutes a stashed hosted-checkout payload stays valid
 PAKPAY_IDEMPOTENCY_TTL=86400            # seconds a charge/refund claim is remembered (0 = off)
-PAKPAY_CALLBACK_REPLAY_TTL=86400        # seconds a delivered callback signature is remembered (0 = off)
+PAKPAY_CALLBACK_REPLAY_TTL=604800        # seconds a delivered callback signature is remembered (0 = off)
 PAKPAY_CALLBACK_DUPLICATE_ACK=true      # duplicate IPN: acknowledge flagged duplicate (false = reject)
 PAKPAY_HTTP_TIMEOUT=30                  # seconds before a gateway call times out
 PAKPAY_HTTP_CONNECT_TIMEOUT=10          # seconds to establish the connection
@@ -226,7 +226,7 @@ Copy the block you need into your app's `.env`. Only fill in the gateways you us
 | `PAKPAY_HTTP_RETRIES` | `2` | Retries for read-only status inquiries. |
 | `PAKPAY_REDIRECT_TTL` | `10` | Minutes a signed hosted-checkout payload stays in the cache. The token is one-time regardless. |
 | `PAKPAY_IDEMPOTENCY_TTL` | `86400` | Seconds a charge/refund idempotency claim is remembered; a repeat is refused. `0` disables. |
-| `PAKPAY_CALLBACK_REPLAY_TTL` | `86400` | Seconds a delivered callback signature is remembered. `0` disables. |
+| `PAKPAY_CALLBACK_REPLAY_TTL` | `604800` (7 days) | Seconds a delivered callback signature is remembered. `0` disables. |
 | `PAKPAY_CALLBACK_DUPLICATE_ACK` | `true` | Duplicate IPN/webhook returns a result flagged `duplicate` to acknowledge with 200; `false` rejects it with `SignatureVerificationException`. |
 | **JazzCash** | | |
 | `JAZZCASH_MERCHANT_ID` | — | Merchant ID (`pp_MerchantID`). |
@@ -457,7 +457,7 @@ $request = new PaymentRequest(
     amount: 150_00,
     orderId: 'ORDER-1002',
     customer: new Customer(
-        mobile: '03019680302',
+        mobile: '03001234567',
         cnicLast6: '123456',   // last 6 digits of CNIC (pp_CNIC)
     ),
 );
@@ -494,8 +494,9 @@ $refund = PakPay::gateway('jazzcash')->refund('T20260101120000ABCDEF', 50_00);
 A refund first reconciles against the gateway's own `status()`: if the
 IPN never arrived but the gateway confirms the transaction paid, the
 refund proceeds; if the gateway reports anything else (pending, failed,
-unknown, already refunded), or the refund exceeds the captured amount,
-it is refused before any money-moving call. Multi-merchant profiles must
+unknown, already refunded), reports no captured amount to check against,
+or the refund exceeds the captured amount, it is refused before any
+money-moving call. Multi-merchant profiles must
 carry their own credentials — profile secrets are never inherited from
 the base merchant — and idempotency/callback-replay guards are isolated
 per merchant, so two shops may reuse the same order/transaction ids.
@@ -665,14 +666,14 @@ ever stored here.
 |----------|------|------------------|
 | `name` | `?string` | Customer full name (optional). |
 | `email` | `?string` | Customer email (optional; some gateways email a receipt). |
-| `mobile` | `?string` | MSISDN, e.g. `03019680302`. **Required for JazzCash/EasyPaisa wallet `charge()`.** |
+| `mobile` | `?string` | MSISDN, e.g. `03001234567`. **Required for JazzCash/EasyPaisa wallet `charge()`.** |
 | `cnicLast6` | `?string` | Last 6 digits of CNIC — required by some wallet APIs (JazzCash `pp_CNIC`). |
 
 ```php
 use PakPay\PakPay\DTOs\Customer;
 
-$customer = new Customer(mobile: '03019680302', cnicLast6: '123456');
-Customer::fromArray(['mobile' => '03019680302', 'cnic_last6' => '123456']);
+$customer = new Customer(mobile: '03001234567', cnicLast6: '123456');
+Customer::fromArray(['mobile' => '03001234567', 'cnic_last6' => '123456']);
 ```
 
 ### `PaymentResult` — what `charge()` and `verifyCallback()` return
@@ -922,7 +923,7 @@ Demo keys ke sath `php examples/demo-all-gateways.php` chalaya, ye result aya:
 
 | Gateway | Result aya | Is se kya sabit hua |
 |---|---|---|
-| Money / Customer | Rs 499.99 = 49999 paisa, mobile `+923019680302` → `03019680302` | Amount float ke baghair paisa mein, number khud theek ho jata hai |
+| Money / Customer | Rs 499.99 = 49999 paisa, mobile `+923001234567` → `03001234567` | Amount float ke baghair paisa mein, number khud theek ho jata hai |
 | Redactor | `pp_Password` → `[redacted]` | Log mein secret kabhi nahi jata |
 | JazzCash | callback `paid=yes amount=49999`, tamper `rejected OK` | Sahi signature paid, badla amount reject |
 | EasyPaisa | `merchantHashedReq` bana `8BFVY6zz...` | Hosted checkout ki AES signing chalti hai |
@@ -936,6 +937,43 @@ Matlab: har gateway ka sign/verify chal raha hai, tamper reject hota hai,
 duplicate charge rukta hai, aur koi result fake nahi banta. Asal sandbox
 verification har gateway ke apne sandbox account se hogi — keys sirf apni
 machine ki `.env` mein rakho.
+
+## Durable payment links, simulator, fraud guard
+
+`paymentLink()` returns a short-lived (10-minute) redirect link. For a link
+you share on WhatsApp/email and the customer may open hours later, use the
+durable signed link — the payload is encrypted with your app key, carries an
+expiry, can be revoked, and checkout only starts when clicked:
+
+```php
+$link = PakPay::createPaymentLink($request, 'jazzcash', expiryMinutes: 1440);
+// ['url' => ..., 'token' => ..., 'expires_at' => ..., 'order_id' => ..., 'amount' => ...]
+PakPay::revokePaymentLink($link['token']); // cancel before expiry
+```
+
+Test your callback handler locally without a gateway account — correctly
+signed simulated callbacks (JazzCash, EasyPaisa, NayaPay, Safepay):
+
+```php
+$sim = PakPay::simulateCallback('jazzcash', orderId: 'ORDER-1', amount: 15000);
+$result = PakPay::gateway('jazzcash')->verifyCallback(
+    Request::create('/cb', 'POST', $sim['payload']));
+```
+
+Optional fraud/velocity guard (off by default, `PAKPAY_FRAUD_ENABLED=true`):
+per-mobile and per-order hourly attempt caps, an amount ceiling, and a
+blocked-mobile list (`config('pakpay.fraud')`). Attempts over a cap are
+refused before any gateway call.
+
+Events (`PaymentPaid`/`PaymentFailed`/`PaymentRefunded`), opt-in logging and
+WhatsApp receipts fire on every path — facade, `PakPay::gateway('x')->...`,
+profiles and `callbackRoute()`. Pass expected order/amount to
+`verifyCallback($request, $orderId, $amountPaisa)` (or `callbackRoute`'s
+`$expected`) so a paid callback for the wrong amount/order is refused
+before the event fires; without expected values, check
+`$result->matches($orderId, $amount)` yourself before fulfilling, and make
+your order fulfilment idempotent — duplicate IPN deliveries are flagged
+`$result->isDuplicate()`.
 
 ## Security model
 
@@ -953,7 +991,7 @@ machine ki `.env` mein rakho.
   identically.
 - Every signed callback is **single-use**: JazzCash, EasyPaisa, NayaPay and
   PayFast returns are recorded by signature (like Safepay webhooks,
-  `PAKPAY_CALLBACK_REPLAY_TTL`, default 24h). A duplicate delivery returns a
+  `PAKPAY_CALLBACK_REPLAY_TTL`, default 7 days). A duplicate delivery returns a
   result flagged `duplicate` / `isDuplicate()` so you acknowledge it with 200
   **without fulfilling twice** (no paid/failed event fires again); set
   `PAKPAY_CALLBACK_DUPLICATE_ACK=false` for strict rejection instead.
@@ -1106,7 +1144,7 @@ refunds never exceed what was captured. Check support first with
 
 - Every signed callback is **single-use**: JazzCash, EasyPaisa, NayaPay and
   PayFast returns are recorded by signature
-  (`PAKPAY_CALLBACK_REPLAY_TTL`, default 24h; `0` disables). A duplicate
+  (`PAKPAY_CALLBACK_REPLAY_TTL`, default 7 days; `0` disables). A duplicate
   delivery is acknowledged flagged `duplicate` (gateway stops retrying,
   handler must not fulfil twice); `PAKPAY_CALLBACK_DUPLICATE_ACK=false`
   rejects it instead.
@@ -1329,7 +1367,7 @@ Http::fake([
 $result = PakPay::gateway('jazzcash')->charge(new PaymentRequest(
     amount: 10000,
     orderId: 'ORDER-1',
-    customer: new Customer(mobile: '03019680302', cnicLast6: '123456'),
+    customer: new Customer(mobile: '03001234567', cnicLast6: '123456'),
 ));
 
 expect($result->isPaid())->toBeTrue();

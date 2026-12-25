@@ -35,7 +35,9 @@ return $t;
             return Cache::add($key, true, now()->addSeconds($ttl));
         }
         $t = self::table();
-        DB::table($t)->where('expires_at', '<', now())->delete();
+        // Scoped cleanup only: deleting every expired row on each claim is
+        // a contention amplifier under callback load.
+        DB::table($t)->where('key', hash('sha256', $key))->where('expires_at', '<', now())->delete();
         try {
             DB::table($t)->insert(['key' => hash('sha256', $key), 'value' => '1', 'expires_at' => now()->addSeconds($ttl), 'created_at' => now(), 'updated_at' => now()]);
 
@@ -65,6 +67,34 @@ return $t;
         } $r = DB::table(self::table())->where('key', hash('sha256', $key))->where('expires_at', '>=', now())->first();
 
         return $r ? (int) $r->value : 0;
+    }
+
+    /** Atomic increment (cache increment / DB increment in a transaction). */
+    public static function incrementInt(string $key, int $by, int $ttl): int
+    {
+        if (! self::database()) {
+            Cache::add($key, 0, now()->addSeconds($ttl));
+            $value = (int) Cache::increment($key, $by);
+            Cache::put($key, $value, now()->addSeconds($ttl));
+
+            return $value;
+        }
+        $t = self::table();
+        $hashed = hash('sha256', $key);
+
+        return DB::transaction(function () use ($t, $hashed, $by, $ttl): int {
+            $row = DB::table($t)->where('key', $hashed)->lockForUpdate()->first();
+            if ($row === null || $row->expires_at < now()) {
+                DB::table($t)->updateOrInsert(['key' => $hashed],
+                    ['value' => (string) $by, 'expires_at' => now()->addSeconds($ttl), 'updated_at' => now(), 'created_at' => now()]);
+
+                return $by;
+            }
+            DB::table($t)->where('key', $hashed)->increment('value', $by,
+                ['expires_at' => now()->addSeconds($ttl), 'updated_at' => now()]);
+
+            return (int) $row->value + $by;
+        });
     }
 
     public static function putInt(string $key, int $value, int $ttl): void

@@ -229,6 +229,18 @@ final class SafepayDriver extends AbstractGatewayDriver
      */
     public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
+        // Serialise refunds per transaction so concurrent partial refunds
+        // cannot both pass the cumulative cap against the same ledger.
+        $lock = $this->claimRefundLock($txnId);
+        try {
+            return $this->refundInner($txnId, $amount, $idempotencyKey);
+        } finally {
+            $this->releaseRefundLock($lock);
+        }
+    }
+
+    private function refundInner(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
+    {
         $this->assertRefundInput($txnId, $amount);
 
         $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId.':'.$amount);
@@ -250,9 +262,11 @@ final class SafepayDriver extends AbstractGatewayDriver
             ]), 'refund');
 
         if (! $response->successful()) {
-            // The gateway refused the request itself, so no refund was
-            // created and the attempt is safe to retry.
-            $this->releaseIdempotency($claim);
+            // 4xx = gateway refused the request, safe to retry. 5xx may
+            // still have created the refund, so the claim stays.
+            if ($response->status() < 500) {
+                $this->releaseIdempotency($claim);
+            }
             throw GatewayException::fromResponse($this->name(), 'Refund request failed.', (string) $response->status());
         }
 

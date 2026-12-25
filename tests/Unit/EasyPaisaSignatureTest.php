@@ -11,7 +11,7 @@ function easypaisaDriver(): EasyPaisaDriver
     return new EasyPaisaDriver([
         'store_id' => 'store-99',
         'hash_key' => '1234567890123456',
-        'account_num' => '03019680302',
+        'account_num' => '03001234567',
         'return_url' => 'https://shop.test/return',
         'endpoints' => ['sandbox' => [], 'production' => []],
     ], 'sandbox');

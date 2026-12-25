@@ -102,7 +102,7 @@ it('fires PaymentPaid through the facade', function (): void {
 it('redactor masks secrets and personal data before logging', function (): void {
     $clean = Redactor::redact([
         'pp_Password' => 'secret',
-        'customer' => ['mobile' => '03019680302', 'name' => 'Abbas'],
+        'customer' => ['mobile' => '03001234567', 'name' => 'Abbas'],
         'amount' => 10000,
     ]);
 

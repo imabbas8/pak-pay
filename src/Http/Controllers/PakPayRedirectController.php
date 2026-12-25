@@ -32,6 +32,11 @@ final class PakPayRedirectController
             return new Response('', 204);
         }
 
+        // Atomic one-time claim first: Cache::pull is get+forget and two
+        // concurrent GETs could both render the signed form.
+        if (! Cache::add("pakpay:redirect-used:".hash('sha256', $token), 1, 3600)) {
+            return new Response('This payment redirect has expired. Please restart your checkout.', 410);
+        }
         $stash = Cache::pull("pakpay:redirect:{$token}");
 
         if (is_array($stash) && isset($stash['redirect_url']) && is_string($stash['redirect_url'])) {

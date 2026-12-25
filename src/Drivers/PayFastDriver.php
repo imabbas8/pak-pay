@@ -88,7 +88,7 @@ final class PayFastDriver extends AbstractGatewayDriver
             'FAILURE_URL' => urlencode($request->cancelUrl ?? $this->config('cancel_url') ?? $request->returnUrl ?? $this->requireConfig('return_url')),
             'BASKET_ID' => $request->orderId,
             'ORDER_DATE' => $this->karachiNow()->format('Y-m-d H:i:s'),
-            'CHECKOUT_URL' => urlencode($this->config('ipn_url') ?? $request->returnUrl ?? $this->requireConfig('return_url')),
+            'CHECKOUT_URL' => urlencode($this->ipnUrl($request)),
             'CURRENCY_CODE' => $request->currency,
         ], static fn ($v): bool => $v !== null && $v !== '');
     }
@@ -125,6 +125,15 @@ final class PayFastDriver extends AbstractGatewayDriver
         // through the authenticated status API before reporting a state.
         // Confirmation runs before the replay claim, so a failed
         // confirmation does not burn the callback for a genuine retry.
+        if (! filter_var($this->config['callback_confirm_status'] ?? true, FILTER_VALIDATE_BOOLEAN)
+            && $this->isProduction()) {
+            // The PayFast signature has no secret in it; without status
+            // confirmation anyone can forge a paid callback in production.
+            throw GatewayException::fromResponse($this->name(),
+                'PAYFAST_CALLBACK_CONFIRM_STATUS=false is not allowed in production: '
+                .'the callback signature alone does not authenticate payment.');
+        }
+
         if (filter_var($this->config['callback_confirm_status'] ?? true, FILTER_VALIDATE_BOOLEAN)) {
             if ($transactionId === null) {
                 $state = PaymentState::UNKNOWN;
@@ -133,11 +142,16 @@ final class PayFastDriver extends AbstractGatewayDriver
                 $confirmed = $this->status($transactionId);
                 $confirmedBasket = $confirmed->raw['basket_id'] ?? $confirmed->raw['BASKET_ID'] ?? null;
 
-                if ($confirmedBasket !== null && $basketId !== '' && (string) $confirmedBasket !== $basketId) {
+                // Fail closed: a confirmed PAID state is only trusted when
+                // the status response also proves basket + amount. Missing
+                // fields must not let someone else's paid txn pay this order.
+                if ($confirmed->isPaid() && ($confirmedBasket === null || $basketId === ''
+                    || (string) $confirmedBasket !== $basketId)) {
                     throw SignatureVerificationException::mismatch($this->name());
                 }
 
-                if ($confirmed->amount !== null && $amount !== '' && $confirmed->amount !== Money::decimalToPaisa($amount)) {
+                if ($confirmed->isPaid() && ($confirmed->amount === null || $amount === ''
+                    || $confirmed->amount !== Money::decimalToPaisa($amount))) {
                     throw SignatureVerificationException::mismatch($this->name());
                 }
 
@@ -148,7 +162,12 @@ final class PayFastDriver extends AbstractGatewayDriver
         }
 
         $this->assertCallbackFresh($payload);
-        $duplicate = $this->assertCallbackNotReplayed($provided);
+        // Replay key includes txn + confirmed state: the signature alone is
+        // identical for pending/failed/paid, so a forged or pending callback
+        // must not burn the genuine paid IPN that follows it.
+        $duplicate = $this->assertCallbackNotReplayed(
+            $provided.':'.($transactionId ?? '').':'.$state
+        );
 
         return new PaymentResult(
             gateway: $this->name(),
@@ -167,6 +186,18 @@ final class PayFastDriver extends AbstractGatewayDriver
 
     public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
+        // Serialise refunds per transaction so concurrent partial refunds
+        // cannot both pass the cumulative cap against the same ledger.
+        $lock = $this->claimRefundLock($txnId);
+        try {
+            return $this->refundInner($txnId, $amount, $idempotencyKey);
+        } finally {
+            $this->releaseRefundLock($lock);
+        }
+    }
+
+    private function refundInner(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
+    {
         $this->assertRefundInput($txnId, $amount);
         $claim = $this->claimIdempotency('refund', $idempotencyKey ?? $txnId.':'.$amount);
         try {
@@ -184,9 +215,11 @@ final class PayFastDriver extends AbstractGatewayDriver
         $code = (string) ($data['code'] ?? $data['status_code'] ?? '');
         $success = in_array($code, ['00', '79'], true);
 
-        if (! $success) {
+        if (! $success && $code !== '002' && $code !== '') {
+            // Definitive decline: safe to retry. 002/unknown may still have
+            // refunded, so the claim stays and a retry is refused.
             $this->releaseIdempotency($claim);
-        } else {
+        } elseif ($success) {
             $this->recordRefund($txnId, $amount);
         }
 
@@ -223,7 +256,7 @@ final class PayFastDriver extends AbstractGatewayDriver
         $code = (string) ($data['code'] ?? $data['status_code'] ?? '');
         $success = in_array($code, ['00', '79'], true);
 
-        if (! $success) {
+        if (! $success && $code !== '002' && $code !== '') {
             $this->releaseIdempotency($claim);
         }
 
@@ -233,6 +266,14 @@ final class PayFastDriver extends AbstractGatewayDriver
             transactionId: $txnId, gatewayCode: $code !== '' ? $code : null,
             message: isset($data['message']) ? (string) $data['message'] : null, raw: $data,
         );
+    }
+
+    private function ipnUrl(PaymentRequest $request): string
+    {
+        $url = $this->config('ipn_url') ?? $request->returnUrl ?? $this->requireConfig('return_url');
+        $this->assertSafeUrl($url, 'ipn_url');
+
+        return $url;
     }
 
     private function mapCode(string $code): string

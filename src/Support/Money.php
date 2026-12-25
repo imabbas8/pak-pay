@@ -22,11 +22,9 @@ final class Money
     public static function decimalToPaisa(string $decimal): int
     {
         $decimal = trim($decimal);
-        if (preg_match('/^-?\d+(\.\d{1,2})?$/', $decimal) !== 1) {
+        if (preg_match('/^\d+(\.\d{1,2})?$/', $decimal) !== 1) {
             throw new ValidationException("Amount [{$decimal}] is not a valid decimal amount with at most 2 decimal places.");
         }
-        $negative = str_starts_with($decimal, '-');
-        $decimal = ltrim($decimal, '-');
         [$whole, $frac] = array_pad(explode('.', $decimal, 2), 2, '');
         // Bound the digit count before casting: a huge digit string would
         // silently saturate to PHP_INT_MAX instead of failing loudly.
@@ -35,7 +33,7 @@ final class Money
         }
         $paisa = ((int) $whole * 100) + (int) str_pad($frac, 2, '0');
 
-        return $negative ? -$paisa : $paisa;
+        return $paisa;
     }
 
     /** Rupees given as a decimal string -> paisa, e.g. Money::rupees('499.99') === 49999. */

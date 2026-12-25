@@ -19,7 +19,7 @@ it('PayFast hosted checkout with demo keys builds a signed form', function (): v
     $session = PakPay::gateway('payfast')->beginCheckout(new PaymentRequest(
         amount: 15000,
         orderId: 'ORDER-PF-1',
-        customer: new Customer(email: 'demo@shop.test', mobile: '03019680302'),
+        customer: new Customer(email: 'demo@shop.test', mobile: '03001234567'),
     ));
 
     expect($session->gateway)->toBe('payfast')

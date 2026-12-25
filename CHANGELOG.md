@@ -2,12 +2,32 @@
 
 ## Audit fixes (unreleased, same v2.6.1 line — no new version yet)
 
+- Durable signed payment links: `PakPay::createPaymentLink()` (encrypted
+  payload, expiry, revoke) — checkout starts at click time, so WhatsApp/email
+  links opened hours later still work; `paymentLink()` remains the short
+  10-minute redirect link
+- Callback simulator: `PakPay::simulateCallback()` builds correctly signed
+  JazzCash/EasyPaisa/NayaPay/Safepay callbacks for local handler testing
+- Optional fraud/velocity guard (off by default): per-mobile/per-order hourly
+  caps, amount ceiling, blocked mobiles (`PAKPAY_FRAUD_*`)
+- Events/logging/WhatsApp now fire on the `gateway('x')->...` path too
+- Security: PayFast forged/pending callback can no longer burn the genuine
+  paid IPN; confirmed-paid requires basket+amount proof; confirm-off refused
+  in production; per-transaction refund lock + atomic refund ledger; refund
+  claim kept on unknown outcomes; JazzCash merchant-id callback check;
+  negative decimal amounts rejected; log redactor covers tbt/bearer/private
+  keys and credential values; WhatsApp bot per-sender limit, status amount
+  no longer disclosed, 7-day message dedup; atomic one-time redirect token
+- Fake: per-gateway capabilities, queued status/refund/callback results,
+  assertCheckoutStarted/assertRefunded/assertNothingCharged
+
 - Match-before-announce (order/amount/currency) before PaymentPaid/WhatsApp receipt
 - Cumulative refund cap ledger; pakpay:reconcile IPN-miss recovery command
+- Refund refused before the gateway call when status confirms paid but reports no captured amount (caps cannot be checked)
 - Unknown gateway codes stay unknown (no double-debit retry); profile events
 - Optional database idempotency store + migration; 7-day replay window; callback max-age option
 - checkoutFields/checkoutForm idempotency claim; Safepay token out of handed-out URL
-- CI: Pint/PHPStan/audit are real gates, PHP 8.5 matrix, examples run in CI
+- CI workflow files prepared (quality gates + PHP matrix) — enable via GitHub
 - SECURITY/support email corrected; Raast removed from composer keywords
 
 ## v2.6.1 - 2026-12-24
@@ -247,11 +267,6 @@ bytes on the wire are not.
   `mapCommonState()`; JazzCash still treats an unmappable status carrying a
   response code as `failed`.
 
-### Credits
-- The webhook dedup, `key=value` signing, JazzCash default and README security
-  guidance come from **@Kaleemullah007**'s
-  [PR #1](https://github.com/imabbas8/pak-pay/pull/1) (`security/callback-hardening`),
-  rebuilt on top of the 1.1.0 driver refactor.
 
 ## [1.1.0] - 2026-09-04
 

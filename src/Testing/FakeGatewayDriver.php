@@ -28,6 +28,25 @@ final class FakeGatewayDriver implements GatewayDriver
     /** @var list<PaymentResult> */
     private array $chargeResults = [];
 
+    /** @var list<PaymentStatus> */
+    private array $statusResults = [];
+
+    /** @var list<RefundResult> */
+    private array $refundResults = [];
+
+    /** @var list<PaymentResult> */
+    private array $callbackResults = [];
+
+    /** Real per-gateway capabilities, so app tests cannot pass on a flow production lacks. */
+    private const CAPABILITIES = [
+        'jazzcash' => ['checkout', 'charge', 'verifyCallback', 'refund', 'status'],
+        'easypaisa' => ['checkout', 'charge', 'verifyCallback', 'status'],
+        'safepay' => ['checkout', 'verifyCallback', 'refund', 'status'],
+        'nayapay' => ['checkout', 'verifyCallback', 'status'],
+        'payfast' => ['checkout', 'verifyCallback', 'refund', 'status', 'void'],
+        'raast' => [],
+    ];
+
     public function __construct(private string $gatewayName = 'fake') {}
 
     public function name(): string
@@ -37,13 +56,42 @@ final class FakeGatewayDriver implements GatewayDriver
 
     public function supports(string $capability): bool
     {
-        return true;
+        $caps = self::CAPABILITIES[$this->gatewayName] ?? null;
+
+        return $caps === null || in_array($capability, $caps, true);
+    }
+
+    /** @return list<string> */
+    public function capabilities(): array
+    {
+        return self::CAPABILITIES[$this->gatewayName] ?? ['checkout', 'charge', 'verifyCallback', 'refund', 'status', 'void'];
     }
 
     /** Queue the result the next charge() returns. */
     public function queueChargeResult(PaymentResult $result): self
     {
         $this->chargeResults[] = $result;
+
+        return $this;
+    }
+
+    public function queueStatusResult(PaymentStatus $result): self
+    {
+        $this->statusResults[] = $result;
+
+        return $this;
+    }
+
+    public function queueRefundResult(RefundResult $result): self
+    {
+        $this->refundResults[] = $result;
+
+        return $this;
+    }
+
+    public function queueCallbackResult(PaymentResult $result): self
+    {
+        $this->callbackResults[] = $result;
 
         return $this;
     }
@@ -81,7 +129,7 @@ final class FakeGatewayDriver implements GatewayDriver
     {
         $this->calls[] = ['method' => 'verifyCallback', 'args' => [$request]];
 
-        return new PaymentResult(
+        return array_shift($this->callbackResults) ?? new PaymentResult(
             success: true, state: PaymentState::PAID,
             transactionId: (string) $request->input('transaction_id', 'fake_txn'),
             orderId: $request->input('order_id') !== null ? (string) $request->input('order_id') : null,
@@ -103,7 +151,7 @@ final class FakeGatewayDriver implements GatewayDriver
         }
         $this->calls[] = ['method' => 'refund', 'args' => [$txnId, $amount, $idempotencyKey]];
 
-        return new RefundResult(success: true, transactionId: $txnId, refundId: 'fake_refund_'.$txnId, amount: $amount, gateway: $this->gatewayName);
+        return array_shift($this->refundResults) ?? new RefundResult(success: true, transactionId: $txnId, refundId: 'fake_refund_'.$txnId, amount: $amount, gateway: $this->gatewayName);
     }
 
     public function void(string $txnId, ?string $idempotencyKey = null): PaymentStatus
@@ -145,13 +193,40 @@ final class FakeGatewayDriver implements GatewayDriver
     {
         $this->calls[] = ['method' => 'status', 'args' => [$txnId]];
 
-        return new PaymentStatus(state: PaymentState::PAID, transactionId: $txnId, gateway: $this->gatewayName);
+        return array_shift($this->statusResults)
+            ?? new PaymentStatus(state: PaymentState::PAID, transactionId: $txnId, gateway: $this->gatewayName);
     }
 
     public function assertCharged(?string $orderId = null): bool
     {
+        return $this->assertCalled('charge', $orderId);
+    }
+
+    public function assertCheckoutStarted(?string $orderId = null): bool
+    {
+        return $this->assertCalled('checkout', $orderId);
+    }
+
+    public function assertRefunded(?string $txnId = null): bool
+    {
         foreach ($this->calls as $call) {
-            if ($call['method'] === 'charge' && ($orderId === null || $call['args'][0]->orderId === $orderId)) {
+            if ($call['method'] === 'refund' && ($txnId === null || $call['args'][0] === $txnId)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function assertNothingCharged(): bool
+    {
+        return ! $this->assertCharged();
+    }
+
+    private function assertCalled(string $method, ?string $orderId): bool
+    {
+        foreach ($this->calls as $call) {
+            if ($call['method'] === $method && ($orderId === null || $call['args'][0]->orderId === $orderId)) {
                 return true;
             }
         }

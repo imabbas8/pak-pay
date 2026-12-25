@@ -16,7 +16,7 @@ function easypaisaRequest(): PaymentRequest
     return new PaymentRequest(
         amount: 15000,
         orderId: 'ORDER-1',
-        customer: new Customer(mobile: '03019680302', email: 'ali@shop.test'),
+        customer: new Customer(mobile: '03001234567', email: 'ali@shop.test'),
     );
 }
 

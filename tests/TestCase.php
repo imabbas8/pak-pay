@@ -62,7 +62,7 @@ abstract class TestCase extends Orchestra
         $app['config']->set('pakpay.gateways.easypaisa', [
             'store_id' => 'store-99',
             'hash_key' => '1234567890123456',
-            'account_num' => '03019680302',
+            'account_num' => '03001234567',
             'return_url' => 'https://shop.test/easypaisa/return',
             'endpoints' => [
                 'sandbox' => [

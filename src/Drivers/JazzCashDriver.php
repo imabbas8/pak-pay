@@ -236,6 +236,12 @@ final class JazzCashDriver extends AbstractGatewayDriver
             throw SignatureVerificationException::mismatch($this->name());
         }
 
+        // A signed callback for a different merchant must never pay this shop.
+        $merchant = (string) ($payload['pp_MerchantID'] ?? '');
+        if ($merchant !== '' && ! hash_equals($this->requireConfig('merchant_id'), $merchant)) {
+            throw SignatureVerificationException::mismatch($this->name());
+        }
+
         $this->assertCallbackFresh($payload);
         $duplicate = $this->assertCallbackNotReplayed($provided);
 
@@ -261,6 +267,18 @@ final class JazzCashDriver extends AbstractGatewayDriver
      * {@inheritDoc}
      */
     public function refund(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
+    {
+        // Serialise refunds per transaction so concurrent partial refunds
+        // cannot both pass the cumulative cap against the same ledger.
+        $lock = $this->claimRefundLock($txnId);
+        try {
+            return $this->refundInner($txnId, $amount, $idempotencyKey);
+        } finally {
+            $this->releaseRefundLock($lock);
+        }
+    }
+
+    private function refundInner(string $txnId, int $amount, ?string $idempotencyKey = null): RefundResult
     {
         $this->assertRefundInput($txnId, $amount);
 

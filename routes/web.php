@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use PakPay\PakPay\Http\Controllers\PakPayRedirectController;
+use PakPay\PakPay\Http\Controllers\PaymentLinkController;
 use PakPay\PakPay\Http\Controllers\WhatsAppWebhookController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,6 +26,12 @@ if (config('pakpay.route.enabled', true)) {
         Route::get('redirect/{token}', PakPayRedirectController::class)
             ->middleware('throttle:' . (int) config('pakpay.route.rate_limit', 30) . ',1')
             ->name((string) config('pakpay.route.name', 'pakpay.redirect'));
+
+        // Durable signed payment links (PakPay::createPaymentLink).
+        Route::get('pay/{token}', PaymentLinkController::class)
+            ->middleware('throttle:' . (int) config('pakpay.route.rate_limit', 30) . ',1')
+            ->where('token', '.+')
+            ->name('pakpay.paylink');
     });
 }
 

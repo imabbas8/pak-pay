@@ -132,6 +132,8 @@ return [
         // (default: Rs 1 to Rs 1,000,000). Amounts outside are refused.
         'bot_min_amount' => (int) env('WHATSAPP_BOT_MIN_AMOUNT', 100),
         'bot_max_amount' => (int) env('WHATSAPP_BOT_MAX_AMOUNT', 100000000),
+        // Max bot commands per sender per hour (per-IP throttle is not enough).
+        'bot_sender_limit_per_hour' => (int) env('WHATSAPP_BOT_SENDER_LIMIT', 20),
     ],
 
     /*
@@ -147,6 +149,18 @@ return [
     */
 
     'redirect_ttl' => max(0, (int) env('PAKPAY_REDIRECT_TTL', 10)),
+
+    // Durable payment links (PakPay::createPaymentLink): default expiry.
+    'payment_link_expiry_minutes' => max(1, (int) env('PAKPAY_PAYMENT_LINK_EXPIRY_MINUTES', 1440)),
+
+    // Optional fraud/velocity guard (off by default). Caps are per hour.
+    'fraud' => [
+        'enabled' => filter_var(env('PAKPAY_FRAUD_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+        'max_attempts_per_mobile_per_hour' => (int) env('PAKPAY_FRAUD_MAX_PER_MOBILE', 0),
+        'max_attempts_per_order_per_hour' => (int) env('PAKPAY_FRAUD_MAX_PER_ORDER', 0),
+        'max_amount' => (int) env('PAKPAY_FRAUD_MAX_AMOUNT', 0),
+        'blocked_mobiles' => [],
+    ],
 
     /*
     |--------------------------------------------------------------------------

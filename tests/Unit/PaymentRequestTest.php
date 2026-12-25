@@ -50,7 +50,7 @@ it('builds from an array, including the nested customer', function (): void {
         'customer' => [
             'name' => 'Ali',
             'email' => 'ali@shop.test',
-            'mobile' => '03019680302',
+            'mobile' => '03001234567',
             'cnic_last6' => '123456',
         ],
         'meta' => ['cart' => 42],
@@ -61,7 +61,7 @@ it('builds from an array, including the nested customer', function (): void {
         ->and($request->returnUrl)->toBe('https://shop.test/return')
         ->and($request->meta)->toBe(['cart' => 42])
         ->and($request->customer)->toBeInstanceOf(Customer::class)
-        ->and($request->customer->mobile)->toBe('03019680302')
+        ->and($request->customer->mobile)->toBe('03001234567')
         ->and($request->customer->cnicLast6)->toBe('123456');
 });
 

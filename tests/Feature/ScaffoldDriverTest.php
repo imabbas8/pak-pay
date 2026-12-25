@@ -8,8 +8,8 @@ use PakPay\PakPay\Exceptions\UnsupportedFlowException;
 use PakPay\PakPay\Facades\PakPay;
 
 it('resolves PayFast and the Raast scaffold', function (): void {
-    expect(PakPay::gateway('payfast'))->toBeInstanceOf(PayFastDriver::class);
-    expect(PakPay::gateway('raast'))->toBeInstanceOf(RaastDriver::class);
+    expect(PakPay::gateway('payfast')->inner())->toBeInstanceOf(PayFastDriver::class);
+    expect(PakPay::gateway('raast')->inner())->toBeInstanceOf(RaastDriver::class);
 });
 
 it('PayFast is implemented and Raast remains a scaffold', function (): void {

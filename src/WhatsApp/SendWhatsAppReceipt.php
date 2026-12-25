@@ -38,6 +38,10 @@ final class SendWhatsAppReceipt
         'meta.mobile',
         'msisdn',
         'meta.msisdn',
+        'data.metadata.customer_mobile',
+        'metadata.customer_mobile',
+        'data.metadata.mobile',
+        'metadata.mobile',
     ];
 
     public function handle(PaymentPaid $event): void

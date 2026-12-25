@@ -44,7 +44,7 @@ it('resolves a custom gateway registered with extend()', function (): void {
 
     $driver = PakPay::gateway('acmebank');
 
-    expect($driver)->toBeInstanceOf(AcmeBankDriver::class)
+    expect($driver->inner())->toBeInstanceOf(AcmeBankDriver::class)
         ->and($driver->name())->toBe('acmebank');
 });
 

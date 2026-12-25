@@ -6,8 +6,8 @@ use PakPay\PakPay\Facades\PakPay;
 use PakPay\PakPay\Support\Growth;
 
 it('builds COD WhatsApp link', function () {
-    $u = Growth::whatsAppLink(new Customer('Ali', null, '03019680302'), 'https://pay.test/x', 'MyShop');
-    expect($u)->toStartWith('https://wa.me/923019680302?text=')->toContain(rawurlencode('https://pay.test/x'));
+    $u = Growth::whatsAppLink(new Customer('Ali', null, '03001234567'), 'https://pay.test/x', 'MyShop');
+    expect($u)->toStartWith('https://wa.me/923001234567?text=')->toContain(rawurlencode('https://pay.test/x'));
 });
 it('subscription schedule monthly', function () {
     $s = Growth::subscriptionSchedule(49900, 'monthly', 3, '2026-01-31');

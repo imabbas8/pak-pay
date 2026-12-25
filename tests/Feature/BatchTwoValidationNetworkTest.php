@@ -13,8 +13,8 @@ use PakPay\PakPay\Exceptions\ValidationException;
 use PakPay\PakPay\Facades\PakPay;
 
 it('normalises Pakistani mobile numbers to local form', function (string $input): void {
-    expect((new Customer(mobile: $input))->mobile)->toBe('03019680302');
-})->with(['03019680302', '+923019680302', '923019680302', '00923019680302', '0301 968-0302']);
+    expect((new Customer(mobile: $input))->mobile)->toBe('03001234567');
+})->with(['03001234567', '+923001234567', '923001234567', '00923001234567', '0300 123-4567']);
 
 it('rejects a bad mobile, email and CNIC with a clear error', function (): void {
     expect(fn () => new Customer(mobile: '12345'))->toThrow(ValidationException::class, 'mobile')
@@ -84,7 +84,7 @@ it('reports an HTTP 500 as a gateway error, not a failed payment', function (): 
     PakPay::gateway('jazzcash')->charge(new PaymentRequest(
         amount: 10000,
         orderId: 'O-500',
-        customer: new Customer(mobile: '03019680302', cnicLast6: '123456'),
+        customer: new Customer(mobile: '03001234567', cnicLast6: '123456'),
     ));
 })->throws(GatewayException::class, '500');
 
@@ -95,7 +95,7 @@ it('reports a network failure as network_error with an unknown outcome', functio
         PakPay::gateway('jazzcash')->charge(new PaymentRequest(
             amount: 10000,
             orderId: 'O-NET',
-            customer: new Customer(mobile: '03019680302', cnicLast6: '123456'),
+            customer: new Customer(mobile: '03001234567', cnicLast6: '123456'),
         ));
         $this->fail('Network failure was not reported.');
     } catch (GatewayException $e) {

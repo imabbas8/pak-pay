@@ -9,12 +9,12 @@ use PakPay\PakPay\Facades\PakPay;
 use PakPay\PakPay\PakPayManager;
 
 it('resolves the configured default gateway', function (): void {
-    expect(PakPay::gateway())->toBeInstanceOf(JazzCashDriver::class);
+    expect(PakPay::gateway()->inner())->toBeInstanceOf(JazzCashDriver::class);
 });
 
 it('resolves a named gateway', function (): void {
-    expect(PakPay::gateway('easypaisa'))->toBeInstanceOf(EasyPaisaDriver::class);
-    expect(PakPay::gateway('jazzcash'))->toBeInstanceOf(JazzCashDriver::class);
+    expect(PakPay::gateway('easypaisa')->inner())->toBeInstanceOf(EasyPaisaDriver::class);
+    expect(PakPay::gateway('jazzcash')->inner())->toBeInstanceOf(JazzCashDriver::class);
 });
 
 it('caches resolved driver instances', function (): void {

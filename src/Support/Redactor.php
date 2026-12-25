@@ -12,7 +12,7 @@ namespace PakPay\PakPay\Support;
  */
 final class Redactor
 {
-    private const SENSITIVE = '/pass|secret|token|signature|hash|salt|cnic|mobile|msisdn|phone|email|card|credentials|authorization|secured[_-]?key|api[_-]?key|client[_-]?key|otp|pin|iban|account[_-]?num/i';
+    private const SENSITIVE = '/pass|secret|token|signature|hash|salt|cnic|mobile|msisdn|phone|email|card|credentials|authorization|secured[_-]?key|api[_-]?key|client[_-]?key|private[_-]?key|otp|pin|iban|account[_-]?num|tbt|bearer|cookie|session|wa[_-]?id|recipient|^to$|^auth$/i';
 
     /** @param array<string, mixed> $payload @return array<string, mixed> */
     public static function redact(array $payload): array
@@ -23,6 +23,13 @@ final class Redactor
                 $out[$key] = '[redacted]';
             } elseif (is_array($value)) {
                 $out[$key] = self::redact($value);
+            } elseif (is_string($value)) {
+                // Scrub credential-looking values hiding under innocent keys.
+                $out[$key] = preg_replace(
+                    ['/Bearer\s+\S+/i', '/(token|secret|password|api[_-]?key)=[^&\s]+/i'],
+                    ['Bearer [redacted]', '$1=[redacted]'],
+                    $value
+                );
             } else {
                 $out[$key] = $value;
             }

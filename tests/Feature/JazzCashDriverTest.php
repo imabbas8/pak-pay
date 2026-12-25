@@ -17,7 +17,7 @@ function jazzcashRequest(): PaymentRequest
         amount: 10000,
         orderId: 'ORDER-1',
         description: 'Test order',
-        customer: new Customer(name: 'Ali', mobile: '03019680302', cnicLast6: '123456'),
+        customer: new Customer(name: 'Ali', mobile: '03001234567', cnicLast6: '123456'),
     );
 }
 
@@ -126,7 +126,7 @@ it('requires CNIC for a wallet charge', function (): void {
     $request = new PaymentRequest(
         amount: 10000,
         orderId: 'ORDER-2',
-        customer: new Customer(mobile: '03019680302'), // no CNIC
+        customer: new Customer(mobile: '03001234567'), // no CNIC
     );
 
     PakPay::gateway('jazzcash')->charge($request);

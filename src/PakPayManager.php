@@ -51,6 +51,9 @@ class PakPayManager extends Manager
     /** Set by fake(): every gateway (profiles included) resolves to it. */
     private ?FakeGatewayDriver $fakeDriver = null;
 
+    /** @var array<string, AnnouncingGatewayDriver> */
+    private array $wrappedDrivers = [];
+
     /**
      * The default gateway key, from config('pakpay.default').
      */
@@ -124,7 +127,17 @@ class PakPayManager extends Manager
             );
         }
 
-        return $driver;
+        // Wrap every gateway so PaymentPaid/Failed/Refunded, logging and
+        // WhatsApp receipts fire on the gateway('x')->... path too, not
+        // only through the facade proxies.
+        if ($driver instanceof AnnouncingGatewayDriver) {
+            return $driver;
+        }
+        $key = $resolved ?? $this->getDefaultDriver();
+
+        return $this->wrappedDrivers[$key] ??= new AnnouncingGatewayDriver($driver,
+            fn (PaymentResult $r, ?PaymentRequest $req) => $this->announce($r, $req),
+            fn (RefundResult $r) => $this->announceRefund($r));
     }
 
     private function profileDriver(string $name, string $profile): GatewayDriver
@@ -384,14 +397,17 @@ class PakPayManager extends Manager
         $uri ??= 'pakpay/callback/'.self::normaliseGatewayName($gateway);
 
         $route = Route::post($uri, function (Request $request) use ($gateway, $handler, $expected) {
-            $result = $this->gateway($gateway)->verifyCallback($request);
+            $driver = $this->gateway($gateway);
             // $expected($result,$request) may return [orderId, amountPaisa, currency?]:
             // match is enforced BEFORE PaymentPaid/WhatsApp receipt fires.
-            $exp = $expected ? $expected($result, $request) : null;
-            if (is_array($exp) && isset($exp[0], $exp[1])) {
-                $this->assertExpected($result, (string) $exp[0], (int) $exp[1], isset($exp[2]) ? (string) $exp[2] : null);
-            }
-            $this->announce($result);
+            $result = $driver instanceof AnnouncingGatewayDriver
+                ? $driver->verifyCallbackChecked($request, function (PaymentResult $r) use ($expected, $request): void {
+                    $exp = $expected ? $expected($r, $request) : null;
+                    if (is_array($exp) && isset($exp[0], $exp[1])) {
+                        $this->assertExpected($r, (string) $exp[0], (int) $exp[1], isset($exp[2]) ? (string) $exp[2] : null);
+                    }
+                })
+                : $driver->verifyCallback($request);
 
             return $handler($result, $request);
         });
@@ -452,7 +468,9 @@ class PakPayManager extends Manager
     public function charge(PaymentRequest $request): PaymentResult
     {
         $result = $this->gateway()->charge($request);
-        $this->announce($result, $request);
+        if ($this->fakeDriver !== null) {
+            $this->announce($result, $request);
+        }
 
         return $result;
     }
@@ -462,11 +480,22 @@ class PakPayManager extends Manager
      */
     public function verifyCallback(Request $request, ?string $expectedOrderId = null, ?int $expectedAmount = null, ?string $expectedCurrency = null): PaymentResult
     {
-        $result = $this->gateway()->verifyCallback($request);
-        if ($expectedOrderId !== null && $expectedAmount !== null) {
-            $this->assertExpected($result, $expectedOrderId, $expectedAmount, $expectedCurrency);
+        $driver = $this->gateway();
+        if ($driver instanceof AnnouncingGatewayDriver) {
+            return $driver->verifyCallbackChecked($request, function (PaymentResult $r) use ($expectedOrderId, $expectedAmount, $expectedCurrency): void {
+                if ($expectedOrderId !== null && $expectedAmount !== null) {
+                    $this->assertExpected($r, $expectedOrderId, $expectedAmount, $expectedCurrency);
+                }
+            });
         }
-        $this->announce($result);
+
+        $result = $driver->verifyCallback($request);
+        if ($this->fakeDriver !== null) {
+            if ($expectedOrderId !== null && $expectedAmount !== null) {
+                $this->assertExpected($result, $expectedOrderId, $expectedAmount, $expectedCurrency);
+            }
+            $this->announce($result);
+        }
 
         return $result;
     }
@@ -517,22 +546,24 @@ class PakPayManager extends Manager
             $this->assertPartialRefundAllowed($paidAmount, $alreadyRefunded ?? 0, $amount);
         }
         $driver = $this->gateway();
+        $inner = $driver instanceof AnnouncingGatewayDriver ? $driver->inner() : $driver;
         // Custom drivers may implement only the contract's refund($txnId, $amount).
         // An idempotency key such a driver cannot honour must fail loudly,
         // never be silently dropped while money moves.
         if ($idempotencyKey !== null
-            && (new \ReflectionMethod($driver, 'refund'))->getNumberOfParameters() < 3) {
+            && (new \ReflectionMethod($inner, 'refund'))->getNumberOfParameters() < 3) {
             throw GatewayException::fromResponse(
                 'pakpay',
                 'This gateway driver does not accept an idempotency key for refund(); '
                 .'refusing to drop it silently.'
             );
         }
-        $result = (new \ReflectionMethod($driver, 'refund'))->getNumberOfParameters() >= 3
+        $result = (new \ReflectionMethod($inner, 'refund'))->getNumberOfParameters() >= 3
             ? call_user_func([$driver, 'refund'] /* @phpstan-ignore arguments.count */, $txnId, $amount, $idempotencyKey)
             : $driver->refund($txnId, $amount);
-
-        $this->announceRefund($result);
+        if ($this->fakeDriver !== null) {
+            $this->announceRefund($result);
+        }
 
         return $result;
     }
@@ -602,17 +633,90 @@ class PakPayManager extends Manager
         ];
     }
 
+    /**
+     * Durable signed payment link: encrypted payload + expiry, checkout
+     * starts at click time. Share on WhatsApp/email; default 24h expiry
+     * (pakpay.payment_link_expiry_minutes). Revoke with revokePaymentLink().
+     *
+     * @return array{url: string, token: string, expires_at: int, order_id: string, amount: int, gateway: string}
+     */
+    public function createPaymentLink(PaymentRequest $request, ?string $gateway = null, ?int $expiryMinutes = null): array
+    {
+        $gateway = self::normaliseGatewayName($gateway ?? $this->getDefaultDriver());
+        $minutes = $expiryMinutes ?? (int) config('pakpay.payment_link_expiry_minutes', 1440);
+        if ($minutes <= 0) {
+            throw new ValidationException('Payment link expiry must be positive minutes.', 'pakpay');
+        }
+        $exp = time() + $minutes * 60;
+        $payload = [
+            'jti' => (string) \Illuminate\Support\Str::uuid(),
+            'exp' => $exp,
+            'gateway' => $gateway,
+            'amount' => $request->amount,
+            'order_id' => $request->orderId,
+            'currency' => $request->currency,
+            'description' => $request->description,
+            'return_url' => $request->returnUrl,
+            'cancel_url' => $request->cancelUrl,
+            'meta' => $request->meta,
+            'idempotency_key' => $request->idempotencyKey,
+            'customer' => $request->customer === null ? null : [
+                'name' => $request->customer->name,
+                'email' => $request->customer->email,
+                'mobile' => $request->customer->mobile,
+            ],
+        ];
+        $token = \Illuminate\Support\Facades\Crypt::encryptString(json_encode($payload, JSON_THROW_ON_ERROR));
+
+        return [
+            'url' => route('pakpay.paylink', ['token' => $token]),
+            'token' => $token,
+            'expires_at' => $exp,
+            'order_id' => $request->orderId,
+            'amount' => $request->amount,
+            'gateway' => $gateway,
+        ];
+    }
+
+    /** Revoke a durable payment link before its expiry. */
+    public function revokePaymentLink(string $token): void
+    {
+        try {
+            $payload = json_decode(\Illuminate\Support\Facades\Crypt::decryptString($token), true, flags: JSON_THROW_ON_ERROR);
+        } catch (\Throwable) {
+            throw new ValidationException('Invalid payment link token.', 'pakpay');
+        }
+        $ttl = max(60, (int) ($payload['exp'] ?? time()) - time());
+        \Illuminate\Support\Facades\Cache::put(
+            'pakpay:paylink-revoked:'.hash('sha256', (string) ($payload['jti'] ?? '')), 1, $ttl);
+    }
+
+    /**
+     * Signed simulated callback for local testing (jazzcash/easypaisa/
+     * nayapay/safepay). See CallbackSimulator.
+     *
+     * @return array{payload: array<string, mixed>, headers: array<string, string>, raw: string|null}
+     */
+    public function simulateCallback(string $gateway, string $orderId, int $amount, string $state = 'paid', ?string $transactionId = null): array
+    {
+        $gateway = self::normaliseGatewayName($gateway);
+
+        return \PakPay\PakPay\Testing\CallbackSimulator::make(
+            $this->gateway($gateway), $gateway, $orderId, $amount, $state, $transactionId);
+    }
+
     /** Void an authorized, uncaptured transaction where the gateway supports it. */
     public function void(string $txnId, ?string $idempotencyKey = null): PaymentStatus
     {
         $driver = $this->gateway();
+        $inner = $driver instanceof AnnouncingGatewayDriver ? $driver->inner() : $driver;
 
-        if (! method_exists($driver, 'void')) {
+        if (! method_exists($inner, 'void')) {
             throw UnsupportedFlowException::make('pakpay', 'void');
         }
 
         if ($idempotencyKey !== null
-            && (new \ReflectionMethod($driver, 'void'))->getNumberOfParameters() < 2) {
+            && (new \ReflectionMethod($inner, 'void'))->getNumberOfParameters() < 2) {
             throw GatewayException::fromResponse(
                 'pakpay',
                 'This gateway driver does not accept an idempotency key for void(); '
@@ -620,7 +724,7 @@ class PakPayManager extends Manager
             );
         }
 
-        return (new \ReflectionMethod($driver, 'void'))->getNumberOfParameters() >= 2
+        return (new \ReflectionMethod($inner, 'void'))->getNumberOfParameters() >= 2
             ? $driver->void($txnId, $idempotencyKey)
             : $driver->void($txnId);
     }
