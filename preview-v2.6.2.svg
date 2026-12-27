@@ -1,54 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="PakPay v2.6.2 — Pakistani payment gateways for Laravel">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="PakPay v2.6.2 — Pakistani payment gateways for Laravel: JazzCash, EasyPaisa, Safepay, NayaPay, PayFast">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#04150d"/>
+      <stop offset="0" stop-color="#03130c"/>
       <stop offset="0.55" stop-color="#06281a"/>
-      <stop offset="1" stop-color="#0a3d24"/>
+      <stop offset="1" stop-color="#0b4530"/>
     </linearGradient>
     <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#22c55e"/>
       <stop offset="1" stop-color="#a3e635"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.85" cy="0.1" r="0.7">
-      <stop offset="0" stop-color="#22c55e" stop-opacity="0.35"/>
+    <radialGradient id="glow" cx="0.88" cy="0.05" r="0.75">
+      <stop offset="0" stop-color="#22c55e" stop-opacity="0.4"/>
       <stop offset="1" stop-color="#22c55e" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <rect width="1200" height="630" fill="url(#bg)"/>
   <rect width="1200" height="630" fill="url(#glow)"/>
-  <circle cx="1060" cy="90" r="180" fill="none" stroke="#22c55e" stroke-opacity="0.25" stroke-width="2"/>
-  <circle cx="1060" cy="90" r="120" fill="none" stroke="#a3e635" stroke-opacity="0.2" stroke-width="2"/>
-  <circle cx="90" cy="560" r="140" fill="none" stroke="#22c55e" stroke-opacity="0.18" stroke-width="2"/>
+  <circle cx="1085" cy="70" r="190" fill="none" stroke="#22c55e" stroke-opacity="0.28" stroke-width="2"/>
+  <circle cx="1085" cy="70" r="125" fill="none" stroke="#a3e635" stroke-opacity="0.22" stroke-width="2"/>
+  <circle cx="55" cy="590" r="150" fill="none" stroke="#22c55e" stroke-opacity="0.18" stroke-width="2"/>
+  <rect x="0" y="0" width="1200" height="8" fill="url(#accent)"/>
 
   <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
-    <rect x="72" y="64" width="196" height="42" rx="21" fill="none" stroke="url(#accent)" stroke-width="2"/>
-    <text x="170" y="92" text-anchor="middle" font-size="20" font-weight="700" fill="#a3e635" letter-spacing="2">NEW RELEASE</text>
+    <rect x="64" y="42" width="210" height="40" rx="20" fill="none" stroke="url(#accent)" stroke-width="2"/>
+    <text x="169" y="69" text-anchor="middle" font-size="19" font-weight="700" fill="#a3e635" letter-spacing="3">NEW RELEASE</text>
 
-    <text x="70" y="205" font-size="104" font-weight="800" fill="#ffffff">PakPay <tspan fill="url(#accent)">v2.6.2</tspan></text>
-    <text x="72" y="258" font-size="34" font-weight="600" fill="#d1fae5">Pakistani payment gateways for Laravel</text>
-    <text x="72" y="300" font-size="23" fill="#9ca3af">One API. Signed callbacks. No fake results.</text>
+    <text x="62" y="168" font-size="96" font-weight="800" fill="#ffffff">PakPay <tspan fill="url(#accent)">v2.6.2</tspan></text>
+    <text x="64" y="212" font-size="32" font-weight="600" fill="#d1fae5">Pakistani payment gateways for Laravel</text>
+    <text x="64" y="246" font-size="22" fill="#a7c4b5">One API. Signed callbacks. No fake results.</text>
 
-    <g font-size="21" font-weight="700">
-      <rect x="72" y="338" width="150" height="46" rx="23" fill="#ffffff" fill-opacity="0.08" stroke="#22c55e" stroke-opacity="0.5"/>
-      <text x="147" y="368" text-anchor="middle" fill="#ffffff">JazzCash</text>
-      <rect x="238" y="338" width="156" height="46" rx="23" fill="#ffffff" fill-opacity="0.08" stroke="#22c55e" stroke-opacity="0.5"/>
-      <text x="316" y="368" text-anchor="middle" fill="#ffffff">EasyPaisa</text>
-      <rect x="410" y="338" width="138" height="46" rx="23" fill="#ffffff" fill-opacity="0.08" stroke="#22c55e" stroke-opacity="0.5"/>
-      <text x="479" y="368" text-anchor="middle" fill="#ffffff">Safepay</text>
-      <rect x="564" y="338" width="146" height="46" rx="23" fill="#ffffff" fill-opacity="0.08" stroke="#22c55e" stroke-opacity="0.5"/>
-      <text x="637" y="368" text-anchor="middle" fill="#ffffff">NayaPay</text>
-      <rect x="726" y="338" width="146" height="46" rx="23" fill="#ffffff" fill-opacity="0.08" stroke="#22c55e" stroke-opacity="0.5"/>
-      <text x="799" y="368" text-anchor="middle" fill="#ffffff">PayFast</text>
+    <g font-size="21" font-weight="700" fill="#ffffff">
+      <rect x="64" y="270" width="150" height="46" rx="23" fill="#ffffff" fill-opacity="0.1" stroke="#22c55e" stroke-opacity="0.55"/>
+      <text x="139" y="300" text-anchor="middle">JazzCash</text>
+      <rect x="228" y="270" width="150" height="46" rx="23" fill="#ffffff" fill-opacity="0.1" stroke="#22c55e" stroke-opacity="0.55"/>
+      <text x="303" y="300" text-anchor="middle">EasyPaisa</text>
+      <rect x="392" y="270" width="140" height="46" rx="23" fill="#ffffff" fill-opacity="0.1" stroke="#22c55e" stroke-opacity="0.55"/>
+      <text x="462" y="300" text-anchor="middle">Safepay</text>
+      <rect x="546" y="270" width="140" height="46" rx="23" fill="#ffffff" fill-opacity="0.1" stroke="#22c55e" stroke-opacity="0.55"/>
+      <text x="616" y="300" text-anchor="middle">NayaPay</text>
+      <rect x="700" y="270" width="140" height="46" rx="23" fill="#ffffff" fill-opacity="0.1" stroke="#22c55e" stroke-opacity="0.55"/>
+      <text x="770" y="300" text-anchor="middle">PayFast</text>
     </g>
 
-    <g font-size="24" fill="#e5e7eb">
-      <text x="72" y="442"><tspan fill="#a3e635" font-weight="800">✓</tspan>  Durable signed payment links</text>
-      <text x="72" y="484"><tspan fill="#a3e635" font-weight="800">✓</tspan>  Callback simulator + fraud guard</text>
-      <text x="640" y="442"><tspan fill="#a3e635" font-weight="800">✓</tspan>  pakpay:doctor --json</text>
-      <text x="640" y="484"><tspan fill="#a3e635" font-weight="800">✓</tspan>  285 tests passing</text>
+    <g font-size="22" font-weight="600" fill="#ecfdf5">
+      <g fill="#a3e635" font-weight="800">
+        <text x="64" y="366">✓</text><text x="64" y="406">✓</text><text x="64" y="446">✓</text><text x="64" y="486">✓</text><text x="64" y="526">✓</text>
+        <text x="620" y="366">✓</text><text x="620" y="406">✓</text><text x="620" y="446">✓</text><text x="620" y="486">✓</text><text x="620" y="526">✓</text>
+      </g>
+      <text x="96" y="366">Durable signed payment links</text>
+      <text x="96" y="406">Callback simulator</text>
+      <text x="96" y="446">Fraud / velocity guard</text>
+      <text x="96" y="486">WhatsApp receipts &amp; links</text>
+      <text x="96" y="526">Complete fake testing</text>
+      <text x="652" y="366">Deep security fixes</text>
+      <text x="652" y="406">pakpay:doctor --json</text>
+      <text x="652" y="446">DTO fromArray()</text>
+      <text x="652" y="486">Capability aliases</text>
+      <text x="652" y="526">285 tests passing</text>
     </g>
 
-    <rect x="72" y="522" width="560" height="56" rx="12" fill="#000000" fill-opacity="0.45" stroke="#22c55e" stroke-opacity="0.4"/>
-    <text x="96" y="559" font-family="Consolas, Menlo, monospace" font-size="25" fill="#a3e635">composer require pak-pay/pak-pay</text>
+    <rect x="64" y="552" width="1072" height="52" rx="14" fill="#000000" fill-opacity="0.45" stroke="#22c55e" stroke-opacity="0.4"/>
+    <text x="88" y="586" font-size="21" font-weight="700" fill="#a3e635">PHP 8.0–8.4</text>
+    <text x="252" y="586" font-size="21" font-weight="700" fill="#a3e635">Laravel 8–13</text>
+    <text x="1136" y="586" text-anchor="end" font-size="21" font-family="Consolas, Menlo, monospace" fill="#ffffff">composer require pak-pay/pak-pay</text>
   </g>
 </svg>
