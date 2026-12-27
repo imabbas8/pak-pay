@@ -1,6 +1,6 @@
 # PakPay
 
-![PakPay v2.6.2 — Pakistani payment gateways for Laravel](preview-v2.6.1.svg)
+![PakPay v2.6.2 — Pakistani payment gateways for Laravel](preview-v2.6.2.svg)
 
 **Latest release:** [v2.6.2](https://github.com/imabbas8/pak-pay/releases/tag/v2.6.2) · **GitHub:** [github.com/imabbas8/pak-pay](https://github.com/imabbas8/pak-pay) · **Install:** `composer require pak-pay/pak-pay`
 
