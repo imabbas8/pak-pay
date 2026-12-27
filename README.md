@@ -1,8 +1,8 @@
 # PakPay
 
-![PakPay v2.6.1 — Pakistani payment gateways for Laravel](preview-v2.6.1.svg)
+![PakPay v2.6.2 — Pakistani payment gateways for Laravel](preview-v2.6.1.svg)
 
-**Latest release:** [v2.6.1](https://github.com/imabbas8/pak-pay/releases/tag/v2.6.1) · **GitHub:** [github.com/imabbas8/pak-pay](https://github.com/imabbas8/pak-pay) · **Install:** `composer require pak-pay/pak-pay`
+**Latest release:** [v2.6.2](https://github.com/imabbas8/pak-pay/releases/tag/v2.6.2) · **GitHub:** [github.com/imabbas8/pak-pay](https://github.com/imabbas8/pak-pay) · **Install:** `composer require pak-pay/pak-pay`
 
 [![Packagist Version](https://img.shields.io/packagist/v/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
 [![Packagist Downloads](https://img.shields.io/packagist/dt/pak-pay/pak-pay)](https://packagist.org/packages/pak-pay/pak-pay)
@@ -28,6 +28,27 @@ PakPay::gateway('jazzcash')->verifyCallback($req); // signed callback
 One contract for every gateway. Every driver verifies its own callback signature with a constant-time comparison (`hash_equals`) and refuses to fake flows it does not support.
 
 > **Status:** **JazzCash**, **EasyPaisa**, **Safepay**, **NayaPay**, **PayFast** implemented. **Raast** is scaffolded (resolves and throws `UnsupportedFlowException` until an aggregator API is available).
+
+## What's new in v2.6.2
+
+- **Installers get the new code:** the durable signed payment links, callback
+  simulator, fraud/velocity guard, fake testing and the deep security fixes
+  that shipped on `main` after v2.6.1 are now in a stable release, so
+  `composer require pak-pay/pak-pay` installs all of it.
+- **`php artisan pakpay:doctor --json`** — the same config checks as
+  machine-readable JSON (`ok`, `problems`, `mode`, `default_gateway`,
+  `checks[]`) for CI and scripts. Exit code still tells the truth.
+- **DTO `fromArray()` everywhere:** `PaymentResult::fromArray()`,
+  `PaymentStatus::fromArray()` and `RefundResult::fromArray()` rebuild a DTO
+  from its `toArray()` array (queue payload, stored payment log) with the
+  same validation as the constructor. `PaymentRequest`/`Customer` already had it.
+- **Capability aliases:** `supports('verify_callback')` and
+  `supports('smart_button')` now work alongside the canonical
+  `verifyCallback`/`smartButton` names. Nothing renamed, nothing breaking.
+  The fake now also reports Safepay's `smartButton`, matching the real driver.
+- **Test toolchain:** the unused `pestphp/pest-plugin-laravel` dev dependency
+  is removed, so the Laravel 13 test setup no longer needs the remove-plugin
+  workaround.
 
 ## What's new in v2.6.1
 
@@ -1336,19 +1357,10 @@ on PHP 8.3 / Laravel 12; CI re-runs the full matrix on push):
 | 12      | 10.x      | 8.3 | 3.x  | ✅ 121 passed |
 | 13 (`v13.15.0`) | 11.x | 8.4 | 3.x¹ | ✅ 121 passed |
 
-¹ **Laravel 13 note.** The package itself runs fine on Laravel 13. The only catch
-is the **test-only** dependency `pestphp/pest-plugin-laravel`, whose latest
-release supports Laravel ≤ 12 — so a plain `composer require laravel/framework:13.*`
-fails to resolve **in the test toolchain only**. The tests use Testbench's own
-`$this->get()/assertStatus()` helpers (not the plugin), so CI simply removes the
-plugin for the Laravel 13 jobs and the full suite passes:
-
-```bash
-composer remove --dev pestphp/pest-plugin-laravel --no-update
-composer require "laravel/framework:13.*" "orchestra/testbench:11.*" --dev --no-update
-composer update --prefer-stable --with-all-dependencies
-vendor/bin/pest        # → full suite passed
-```
+¹ **Laravel 13 note.** The package itself runs fine on Laravel 13. The
+test-only `pestphp/pest-plugin-laravel` dependency that used to block the
+Laravel 13 test toolchain was removed in v2.6.2 (the tests never used it),
+so a plain install resolves cleanly.
 
 PHP **8.0** and **8.1** aren't installed on the dev machine above, but the
 library code contains zero 8.1+ syntax (see [§5](#5-php-version-compatibility)),

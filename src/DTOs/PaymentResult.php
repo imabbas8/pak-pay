@@ -131,6 +131,102 @@ final class PaymentResult implements JsonSerializable
         return $this;
     }
 
+
+    /**
+     * Rebuild from a toArray() array (queue payload, stored payment log).
+     * Validation is the same as the constructor: a bad state or a negative
+     * amount throws instead of silently becoming a result.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function fromArray(array $data): self
+    {
+        if (! array_key_exists('success', $data) || ! is_bool($data['success'])) {
+            throw new ValidationException('PaymentResult::fromArray success (bool) is required.');
+        }
+        $state = self::arrayString($data, 'state', 'PaymentResult');
+        if ($state === null || $state === '') {
+            throw new ValidationException('PaymentResult::fromArray state is required.');
+        }
+
+        return new self(
+            success: $data['success'],
+            state: $state,
+            transactionId: self::arrayString($data, 'transaction_id', 'PaymentResult'),
+            orderId: self::arrayString($data, 'order_id', 'PaymentResult'),
+            amount: self::arrayAmount($data, 'PaymentResult'),
+            gatewayCode: self::arrayString($data, 'gateway_code', 'PaymentResult'),
+            message: self::arrayString($data, 'message', 'PaymentResult'),
+            raw: self::arrayRaw($data, 'PaymentResult'),
+            gateway: self::arrayString($data, 'gateway', 'PaymentResult'),
+            createdAt: self::arrayCreatedAt($data, 'PaymentResult'),
+            duplicate: (bool) ($data['duplicate'] ?? false),
+            currency: self::arrayString($data, 'currency', 'PaymentResult'),
+        );
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function arrayAmount(array $data, string $dto): ?int
+    {
+        $amount = $data['amount'] ?? null;
+        if ($amount === null) {
+            return null;
+        }
+        if (is_int($amount)) {
+            return $amount;
+        }
+        if (is_string($amount) && preg_match('/^-?\d+$/', trim($amount)) === 1) {
+            return (int) trim($amount);
+        }
+
+        throw new ValidationException("{$dto}::fromArray amount must be an integer (in paisa) or null.");
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function arrayString(array $data, string $key, string $dto): ?string
+    {
+        $value = $data[$key] ?? null;
+        if ($value === null) {
+            return null;
+        }
+        if (! is_string($value) && ! is_int($value)) {
+            throw new ValidationException("{$dto}::fromArray {$key} must be a string or null.");
+        }
+
+        return (string) $value;
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function arrayCreatedAt(array $data, string $dto): ?DateTimeImmutable
+    {
+        $value = $data['created_at'] ?? null;
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if ($value instanceof DateTimeImmutable) {
+            return $value;
+        }
+        if (! is_string($value)) {
+            throw new ValidationException("{$dto}::fromArray created_at must be a date string or null.");
+        }
+        try {
+            return new DateTimeImmutable($value);
+        } catch (\Throwable) {
+            throw new ValidationException("{$dto}::fromArray created_at [{$value}] is not a valid date.");
+        }
+    }
+
+    /** @param array<string, mixed> $data @return array<string, mixed> */
+    private static function arrayRaw(array $data, string $dto): array
+    {
+        $raw = $data['raw'] ?? [];
+        if (! is_array($raw)) {
+            throw new ValidationException("{$dto}::fromArray raw must be an array.");
+        }
+
+        return $raw;
+    }
+
     /**
      * The result as a plain array — what you persist against the order or write
      * to your payment log after verifying a callback.

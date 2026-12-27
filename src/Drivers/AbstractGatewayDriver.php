@@ -27,6 +27,7 @@ use PakPay\PakPay\Exceptions\GatewayException;
 use PakPay\PakPay\Exceptions\SignatureVerificationException;
 use PakPay\PakPay\Exceptions\UnsupportedFlowException;
 use PakPay\PakPay\Exceptions\ValidationException;
+use PakPay\PakPay\Support\CapabilityNames;
 use PakPay\PakPay\Support\ClaimStore;
 
 /**
@@ -89,7 +90,9 @@ abstract class AbstractGatewayDriver implements GatewayDriver
 
     public function supports(string $capability): bool
     {
-        return in_array($capability, $this->capabilities(), true);
+        // Snake_case aliases (verify_callback, smart_button) work too;
+        // capabilities() keeps listing the canonical names.
+        return in_array(CapabilityNames::normalise($capability), $this->capabilities(), true);
     }
 
     /**

@@ -1,5 +1,28 @@
 # Changelog
 
+## v2.6.2 - 2026-12-27
+
+- Stable release of everything that landed on main after v2.6.1, so
+  `composer require pak-pay/pak-pay` installers finally get it: durable
+  signed payment links, callback simulator, optional fraud/velocity guard,
+  complete fake testing, and the deep security fixes (forged PayFast callback
+  cannot burn the genuine IPN, match-before-announce, cumulative refund cap
+  ledger, `pakpay:reconcile`, unknown gateway codes stay unknown, optional
+  database idempotency store, Safepay token out of handed-out URL). The
+  v2.6.1 tag move never reached Packagist, which is why this release exists.
+- `php artisan pakpay:doctor --json`: machine-readable config checks
+  (`ok`, `problems`, `mode`, `default_gateway`, `checks[]`) for CI/scripts;
+  exit code unchanged.
+- `PaymentResult::fromArray()`, `PaymentStatus::fromArray()` and
+  `RefundResult::fromArray()` rebuild DTOs from their `toArray()` arrays
+  (queue payloads, stored logs) with constructor-grade validation.
+- Capability snake_case aliases: `supports('verify_callback')` and
+  `supports('smart_button')` work alongside the canonical names; nothing
+  renamed. Fake driver now reports Safepay `smartButton` like the real driver.
+- Removed unused `pestphp/pest-plugin-laravel` dev dependency (Laravel 13
+  test toolchain no longer needs the remove-plugin workaround).
+- 285 tests passing.
+
 ## v2.6.1 - 2026-12-24
 
 - Durable signed payment links: `PakPay::createPaymentLink()` (encrypted

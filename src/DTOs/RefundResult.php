@@ -66,6 +66,97 @@ final class RefundResult implements JsonSerializable
         return Arr::get($this->raw, $key, $default);
     }
 
+
+    /**
+     * Rebuild from a toArray() array (queue payload, stored refund log).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function fromArray(array $data): self
+    {
+        if (! array_key_exists('success', $data) || ! is_bool($data['success'])) {
+            throw new ValidationException('RefundResult::fromArray success (bool) is required.');
+        }
+        $transactionId = self::arrayString($data, 'transaction_id', 'RefundResult');
+        if ($transactionId === null || $transactionId === '') {
+            throw new ValidationException('RefundResult::fromArray transaction_id is required.');
+        }
+
+        return new self(
+            success: $data['success'],
+            transactionId: $transactionId,
+            refundId: self::arrayString($data, 'refund_id', 'RefundResult'),
+            amount: self::arrayAmount($data, 'RefundResult'),
+            gatewayCode: self::arrayString($data, 'gateway_code', 'RefundResult'),
+            message: self::arrayString($data, 'message', 'RefundResult'),
+            raw: self::arrayRaw($data, 'RefundResult'),
+            gateway: self::arrayString($data, 'gateway', 'RefundResult'),
+            createdAt: self::arrayCreatedAt($data, 'RefundResult'),
+        );
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function arrayAmount(array $data, string $dto): ?int
+    {
+        $amount = $data['amount'] ?? null;
+        if ($amount === null) {
+            return null;
+        }
+        if (is_int($amount)) {
+            return $amount;
+        }
+        if (is_string($amount) && preg_match('/^-?\d+$/', trim($amount)) === 1) {
+            return (int) trim($amount);
+        }
+
+        throw new ValidationException("{$dto}::fromArray amount must be an integer (in paisa) or null.");
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function arrayString(array $data, string $key, string $dto): ?string
+    {
+        $value = $data[$key] ?? null;
+        if ($value === null) {
+            return null;
+        }
+        if (! is_string($value) && ! is_int($value)) {
+            throw new ValidationException("{$dto}::fromArray {$key} must be a string or null.");
+        }
+
+        return (string) $value;
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function arrayCreatedAt(array $data, string $dto): ?DateTimeImmutable
+    {
+        $value = $data['created_at'] ?? null;
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if ($value instanceof DateTimeImmutable) {
+            return $value;
+        }
+        if (! is_string($value)) {
+            throw new ValidationException("{$dto}::fromArray created_at must be a date string or null.");
+        }
+        try {
+            return new DateTimeImmutable($value);
+        } catch (\Throwable) {
+            throw new ValidationException("{$dto}::fromArray created_at [{$value}] is not a valid date.");
+        }
+    }
+
+    /** @param array<string, mixed> $data @return array<string, mixed> */
+    private static function arrayRaw(array $data, string $dto): array
+    {
+        $raw = $data['raw'] ?? [];
+        if (! is_array($raw)) {
+            throw new ValidationException("{$dto}::fromArray raw must be an array.");
+        }
+
+        return $raw;
+    }
+
     /**
      * The refund as a plain array (for logging or persisting against the order).
      *

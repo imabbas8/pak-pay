@@ -86,6 +86,98 @@ final class PaymentStatus implements JsonSerializable
         return Arr::get($this->raw, $key, $default);
     }
 
+
+    /**
+     * Rebuild from a toArray() array (queue payload, reconciliation record).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function fromArray(array $data): self
+    {
+        $state = self::arrayString($data, 'state', 'PaymentStatus');
+        $transactionId = self::arrayString($data, 'transaction_id', 'PaymentStatus');
+        if ($state === null || $state === '') {
+            throw new ValidationException('PaymentStatus::fromArray state is required.');
+        }
+        if ($transactionId === null || $transactionId === '') {
+            throw new ValidationException('PaymentStatus::fromArray transaction_id is required.');
+        }
+
+        return new self(
+            state: $state,
+            transactionId: $transactionId,
+            amount: self::arrayAmount($data, 'PaymentStatus'),
+            gatewayCode: self::arrayString($data, 'gateway_code', 'PaymentStatus'),
+            message: self::arrayString($data, 'message', 'PaymentStatus'),
+            raw: self::arrayRaw($data, 'PaymentStatus'),
+            gateway: self::arrayString($data, 'gateway', 'PaymentStatus'),
+            createdAt: self::arrayCreatedAt($data, 'PaymentStatus'),
+            currency: self::arrayString($data, 'currency', 'PaymentStatus'),
+        );
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function arrayAmount(array $data, string $dto): ?int
+    {
+        $amount = $data['amount'] ?? null;
+        if ($amount === null) {
+            return null;
+        }
+        if (is_int($amount)) {
+            return $amount;
+        }
+        if (is_string($amount) && preg_match('/^-?\d+$/', trim($amount)) === 1) {
+            return (int) trim($amount);
+        }
+
+        throw new ValidationException("{$dto}::fromArray amount must be an integer (in paisa) or null.");
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function arrayString(array $data, string $key, string $dto): ?string
+    {
+        $value = $data[$key] ?? null;
+        if ($value === null) {
+            return null;
+        }
+        if (! is_string($value) && ! is_int($value)) {
+            throw new ValidationException("{$dto}::fromArray {$key} must be a string or null.");
+        }
+
+        return (string) $value;
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function arrayCreatedAt(array $data, string $dto): ?DateTimeImmutable
+    {
+        $value = $data['created_at'] ?? null;
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if ($value instanceof DateTimeImmutable) {
+            return $value;
+        }
+        if (! is_string($value)) {
+            throw new ValidationException("{$dto}::fromArray created_at must be a date string or null.");
+        }
+        try {
+            return new DateTimeImmutable($value);
+        } catch (\Throwable) {
+            throw new ValidationException("{$dto}::fromArray created_at [{$value}] is not a valid date.");
+        }
+    }
+
+    /** @param array<string, mixed> $data @return array<string, mixed> */
+    private static function arrayRaw(array $data, string $dto): array
+    {
+        $raw = $data['raw'] ?? [];
+        if (! is_array($raw)) {
+            throw new ValidationException("{$dto}::fromArray raw must be an array.");
+        }
+
+        return $raw;
+    }
+
     /**
      * The status as a plain array (for logging or reconciliation records).
      *

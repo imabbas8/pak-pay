@@ -14,6 +14,7 @@ use PakPay\PakPay\DTOs\PaymentStatus;
 use PakPay\PakPay\DTOs\RefundResult;
 use PakPay\PakPay\Enums\PaymentState;
 use PakPay\PakPay\Exceptions\ValidationException;
+use PakPay\PakPay\Support\CapabilityNames;
 
 /**
  * In-memory gateway for your app tests: PakPay::fake() swaps every gateway
@@ -41,7 +42,7 @@ final class FakeGatewayDriver implements GatewayDriver
     private const CAPABILITIES = [
         'jazzcash' => ['checkout', 'charge', 'verifyCallback', 'refund', 'status'],
         'easypaisa' => ['checkout', 'charge', 'verifyCallback', 'status'],
-        'safepay' => ['checkout', 'verifyCallback', 'refund', 'status'],
+        'safepay' => ['checkout', 'smartButton', 'verifyCallback', 'refund', 'status'],
         'nayapay' => ['checkout', 'verifyCallback', 'status'],
         'payfast' => ['checkout', 'verifyCallback', 'refund', 'status', 'void'],
         'raast' => [],
@@ -58,7 +59,7 @@ final class FakeGatewayDriver implements GatewayDriver
     {
         $caps = self::CAPABILITIES[$this->gatewayName] ?? null;
 
-        return $caps === null || in_array($capability, $caps, true);
+        return $caps === null || in_array(CapabilityNames::normalise($capability), $caps, true);
     }
 
     /** @return list<string> */
